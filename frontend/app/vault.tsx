@@ -65,7 +65,8 @@ export default function DocumentVault() {
   const [documents, setDocuments] = useState<any[]>([]);
   const [drafts, setDrafts] = useState<any[]>([]);
   const [selectedDraftIds, setSelectedDraftIds] = useState<Set<string>>(new Set());
-  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [selectedDocIds, setSelectedDocIds] = useState<Set<string>>(new Set());
+  const [bulkDeletingKind, setBulkDeletingKind] = useState<"drafts" | "docs" | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -84,14 +85,23 @@ export default function DocumentVault() {
     }
   }, [params.tab, params.filter]);
 
+  const getItemId = (item: any): string => item?.id || item?._id || "";
+
   const loadData = useCallback(async () => {
     try {
       const [docsRes, draftsRes] = await Promise.all([
         api.history().catch(() => []),
         api.drafts().catch(() => []),
       ]);
-      setDocuments(Array.isArray(docsRes) ? docsRes : []);
-      setDrafts(Array.isArray(draftsRes) ? draftsRes : []);
+      const nextDocs = Array.isArray(docsRes) ? docsRes : [];
+      const nextDrafts = Array.isArray(draftsRes) ? draftsRes : [];
+      setDocuments(nextDocs);
+      setDrafts(nextDrafts);
+      // Prune stale selections if items were removed elsewhere
+      const docIdSet = new Set(nextDocs.map(getItemId).filter(Boolean));
+      const draftIdSet = new Set(nextDrafts.map(getItemId).filter(Boolean));
+      setSelectedDocIds((prev) => new Set([...prev].filter((id) => docIdSet.has(id))));
+      setSelectedDraftIds((prev) => new Set([...prev].filter((id) => draftIdSet.has(id))));
     } catch {
       // Fallback
     } finally {
@@ -140,6 +150,11 @@ export default function DocumentVault() {
         try {
           await api.deleteApplication(docId);
           setDocuments((prev) => prev.filter((d) => (d.id || d._id) !== docId));
+          setSelectedDocIds((prev) => {
+            const next = new Set(prev);
+            next.delete(docId);
+            return next;
+          });
         } catch (err: any) {
           Alert.alert(t("errorTitle"), err?.message || ui("Could not delete document", "દસ્તાવેજ કાઢી શકાયો નથી"));
         }
@@ -170,18 +185,20 @@ export default function DocumentVault() {
     });
   };
 
-  const executeBulkDelete = async () => {
-    const toDeleteIds = Array.from(selectedDraftIds);
+  const executeBulkDelete = async (kind: "drafts" | "docs") => {
+    const isDrafts = kind === "drafts";
+    const toDeleteIds = Array.from(isDrafts ? selectedDraftIds : selectedDocIds);
     if (toDeleteIds.length === 0) return;
-    setIsBulkDeleting(true);
+    setBulkDeletingKind(kind);
 
     const successfulIds: string[] = [];
     const failedIds: string[] = [];
+    const deleteFn = isDrafts ? api.deleteDraft : api.deleteApplication;
 
     await Promise.all(
       toDeleteIds.map(async (id) => {
         try {
-          await api.deleteDraft(id);
+          await deleteFn(id);
           successfulIds.push(id);
         } catch {
           failedIds.push(id);
@@ -190,38 +207,54 @@ export default function DocumentVault() {
     );
 
     if (successfulIds.length > 0) {
-      setDrafts((prev) => prev.filter((d) => !successfulIds.includes(d.id || d._id)));
-      setSelectedDraftIds((prev) => {
+      const successSet = new Set(successfulIds);
+      const setItems = isDrafts ? setDrafts : setDocuments;
+      const setSelected = isDrafts ? setSelectedDraftIds : setSelectedDocIds;
+      setItems((prev) => prev.filter((item) => !successSet.has(getItemId(item))));
+      setSelected((prev) => {
         const next = new Set(prev);
         successfulIds.forEach((id) => next.delete(id));
         return next;
       });
     }
 
-    setIsBulkDeleting(false);
+    setBulkDeletingKind(null);
 
     if (failedIds.length > 0) {
       Alert.alert(
         ui("Partial Failure", "આંશિક નિષ્ફળતા"),
-        ui(
-          `Deleted ${successfulIds.length} draft(s). Failed to delete ${failedIds.length} draft(s). Please try again.`,
-          `${successfulIds.length} ડ્રાફ્ટ કાઢી નાખ્યા. ${failedIds.length} ડ્રાફ્ટ કાઢવામાં નિષ્ફળતા. કૃપા કરીને ફરી પ્રયાસ કરો.`
-        )
+        isDrafts
+          ? ui(
+              `Deleted ${successfulIds.length} draft(s). Failed to delete ${failedIds.length} draft(s). Please try again.`,
+              `${successfulIds.length} ડ્રાફ્ટ કાઢી નાખ્યા. ${failedIds.length} ડ્રાફ્ટ કાઢવામાં નિષ્ફળતા. કૃપા કરીને ફરી પ્રયાસ કરો.`
+            )
+          : ui(
+              `Deleted ${successfulIds.length} document(s). Failed to delete ${failedIds.length} document(s). Please try again.`,
+              `${successfulIds.length} દસ્તાવેજ કાઢી નાખ્યા. ${failedIds.length} દસ્તાવેજ કાઢવામાં નિષ્ફળતા. કૃપા કરીને ફરી પ્રયાસ કરો.`
+            )
       );
     }
   };
 
-  const handleBulkDelete = () => {
-    const count = selectedDraftIds.size;
+  const handleBulkDelete = (kind: "drafts" | "docs") => {
+    const isDrafts = kind === "drafts";
+    const count = (isDrafts ? selectedDraftIds : selectedDocIds).size;
     if (count === 0) return;
     setConfirmModal({
-      title: ui("Delete Selected Drafts", "પસંદ કરેલા ડ્રાફ્ટ્સ કાઢી નાખો"),
-      message: ui(
-        `Are you sure you want to permanently delete ${count} selected draft(s)? This action cannot be undone.`,
-        `શું તમે પસંદ કરેલા ${count} ડ્રાફ્ટ્સ કાયમ માટે કાઢી નાખવા માંગો છો? આ ક્રિયા પૂર્વવત્ કરી શકાતી નથી.`
-      ),
+      title: isDrafts
+        ? ui("Delete Selected Drafts", "પસંદ કરેલા ડ્રાફ્ટ્સ કાઢી નાખો")
+        : ui("Delete Selected Documents", "પસંદ કરેલા દસ્તાવેજો કાઢી નાખો"),
+      message: isDrafts
+        ? ui(
+            `Are you sure you want to permanently delete ${count} selected draft(s)? This action cannot be undone.`,
+            `શું તમે પસંદ કરેલા ${count} ડ્રાફ્ટ્સ કાયમ માટે કાઢી નાખવા માંગો છો? આ ક્રિયા પૂર્વવત્ કરી શકાતી નથી.`
+          )
+        : ui(
+            `Are you sure you want to permanently delete ${count} selected document(s) from your Vault? This action cannot be undone.`,
+            `શું તમે તમારા વૉલ્ટમાંથી પસંદ કરેલા ${count} દસ્તાવેજો કાયમ માટે કાઢી નાખવા માંગો છો? આ ક્રિયા પૂર્વવત્ કરી શકાતી નથી.`
+          ),
       confirmLabel: ui(`Delete (${count})`, `કાઢી નાખો (${count})`),
-      onConfirm: executeBulkDelete,
+      onConfirm: () => executeBulkDelete(kind),
     });
   };
 
@@ -335,10 +368,19 @@ export default function DocumentVault() {
     return filteredDrafts.filter(isDraftEligible);
   }, [filteredDrafts, isDraftEligible]);
 
-  const isAllSelected = eligibleDrafts.length > 0 && eligibleDrafts.every((d) => selectedDraftIds.has(d.id || d._id));
+  const eligibleDocs = useMemo(() => {
+    return filteredDocs.filter((d) => Boolean(getItemId(d)));
+  }, [filteredDocs]);
 
-  const toggleDraftSelection = (id: string) => {
-    setSelectedDraftIds((prev) => {
+  const isAllDraftsSelected = eligibleDrafts.length > 0 && eligibleDrafts.every((d) => selectedDraftIds.has(getItemId(d)));
+  const isAllDocsSelected = eligibleDocs.length > 0 && eligibleDocs.every((d) => selectedDocIds.has(getItemId(d)));
+
+  const toggleSelection = (
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+    id: string
+  ) => {
+    if (!id) return;
+    setter((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
         next.delete(id);
@@ -349,17 +391,78 @@ export default function DocumentVault() {
     });
   };
 
-  const handleToggleSelectAll = () => {
-    if (isAllSelected) {
-      setSelectedDraftIds(new Set());
-    } else {
-      const allEligibleIds = eligibleDrafts.map((d) => d.id || d._id).filter(Boolean);
-      setSelectedDraftIds(new Set(allEligibleIds));
-    }
+  const toggleSelectAll = (
+    items: any[],
+    allSelected: boolean,
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>
+  ) => {
+    setter(allSelected ? new Set() : new Set(items.map(getItemId).filter(Boolean)));
   };
+
+  const renderBulkToolbar = ({
+    selectAllTestID,
+    bulkDeleteTestID,
+    allSelected,
+    selectedCount,
+    busy,
+    onToggleSelectAll,
+    onBulkDelete,
+  }: {
+    selectAllTestID: string;
+    bulkDeleteTestID: string;
+    allSelected: boolean;
+    selectedCount: number;
+    busy: boolean;
+    onToggleSelectAll: () => void;
+    onBulkDelete: () => void;
+  }) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.sm, flexWrap: "wrap" }}>
+      <Pressable
+        testID={selectAllTestID}
+        onPress={onToggleSelectAll}
+        style={[
+          styles.bulkActionBtn,
+          { borderColor: colors.border, backgroundColor: colors.surfaceSecondary },
+        ]}
+      >
+        <Ionicons
+          name={allSelected ? "checkbox" : "square-outline"}
+          size={16}
+          color={allSelected ? colors.brandPrimary : colors.muted}
+        />
+        <Text style={[styles.bulkActionText, { color: colors.onSurface }]}>
+          {allSelected ? ui("Deselect All", "પસંદગી રદ કરો") : ui("Select All", "બધા પસંદ કરો")}
+        </Text>
+      </Pressable>
+
+      {selectedCount > 0 && (
+        <Pressable
+          testID={bulkDeleteTestID}
+          onPress={onBulkDelete}
+          disabled={busy}
+          style={[
+            styles.bulkDeleteBtn,
+            { backgroundColor: colors.error },
+          ]}
+        >
+          {busy ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <>
+              <Ionicons name="trash-outline" size={14} color="#FFFFFF" />
+              <Text style={styles.bulkDeleteText}>
+                {ui(`Delete Selected (${selectedCount})`, `પસંદ કરેલા કાઢી નાખો (${selectedCount})`)}
+              </Text>
+            </>
+          )}
+        </Pressable>
+      )}
+    </View>
+  );
 
   const renderDocumentCard = (doc: any) => {
     const docId = doc.id || doc._id;
+    const isSelected = Boolean(docId && selectedDocIds.has(docId));
     const isDocx = doc.format === "docx";
     const isOdt = doc.format === "odt";
     const iconColor = isDocx ? "#2563EB" : isOdt ? "#0D9488" : "#B91C1C";
@@ -370,9 +473,27 @@ export default function DocumentVault() {
         key={`doc-${docId}`}
         style={[
           styles.card,
-          { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+          {
+            backgroundColor: colors.surfaceSecondary,
+            borderColor: isSelected ? colors.brandPrimary : colors.border,
+          },
         ]}
       >
+        {docId ? (
+          <Pressable
+            testID={`vault-doc-checkbox-${docId}`}
+            onPress={() => toggleSelection(setSelectedDocIds, docId)}
+            hitSlop={8}
+            style={styles.checkboxTouch}
+          >
+            <Ionicons
+              name={isSelected ? "checkbox" : "square-outline"}
+              size={20}
+              color={isSelected ? colors.brandPrimary : colors.muted}
+            />
+          </Pressable>
+        ) : null}
+
         <View style={[styles.iconBox, { backgroundColor: iconColor + "18" }]}>
           <Ionicons
             name={isDocx ? "document-text" : isOdt ? "newspaper" : "document"}
@@ -482,7 +603,7 @@ export default function DocumentVault() {
         {isEligible && (
           <Pressable
             testID={`vault-draft-checkbox-${draftId}`}
-            onPress={() => toggleDraftSelection(draftId)}
+            onPress={() => toggleSelection(setSelectedDraftIds, draftId)}
             hitSlop={8}
             style={styles.checkboxTouch}
           >
@@ -631,57 +752,23 @@ export default function DocumentVault() {
                   { justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: Spacing.xs },
                 ]}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}>
                   <Ionicons name="time-outline" size={16} color={colors.brandPrimary} />
                   <Text style={[styles.sectionTitle, { color: colors.onSurface }]}>
                     {ui(`Unsaved Drafts (${filteredDrafts.length})`, `અધૂરા ડ્રાફ્ટ્સ (${filteredDrafts.length})`)}
                   </Text>
                 </View>
 
-                {eligibleDrafts.length > 0 && (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.sm }}>
-                    <Pressable
-                      testID="vault-select-all-btn"
-                      onPress={handleToggleSelectAll}
-                      style={[
-                        styles.bulkActionBtn,
-                        { borderColor: colors.border, backgroundColor: colors.surfaceSecondary },
-                      ]}
-                    >
-                      <Ionicons
-                        name={isAllSelected ? "checkbox" : "square-outline"}
-                        size={16}
-                        color={isAllSelected ? colors.brandPrimary : colors.muted}
-                      />
-                      <Text style={[styles.bulkActionText, { color: colors.onSurface }]}>
-                        {isAllSelected ? ui("Deselect All", "પસંદગી રદ કરો") : ui("Select All", "બધા પસંદ કરો")}
-                      </Text>
-                    </Pressable>
-
-                    {selectedDraftIds.size > 0 && (
-                      <Pressable
-                        testID="vault-bulk-delete-btn"
-                        onPress={handleBulkDelete}
-                        disabled={isBulkDeleting}
-                        style={[
-                          styles.bulkDeleteBtn,
-                          { backgroundColor: colors.error },
-                        ]}
-                      >
-                        {isBulkDeleting ? (
-                          <ActivityIndicator size="small" color="#FFFFFF" />
-                        ) : (
-                          <>
-                            <Ionicons name="trash-outline" size={14} color="#FFFFFF" />
-                            <Text style={styles.bulkDeleteText}>
-                              {ui(`Delete Selected (${selectedDraftIds.size})`, `પસંદ કરેલા કાઢી નાખો (${selectedDraftIds.size})`)}
-                            </Text>
-                          </>
-                        )}
-                      </Pressable>
-                    )}
-                  </View>
-                )}
+                {eligibleDrafts.length > 0 &&
+                  renderBulkToolbar({
+                    selectAllTestID: "vault-select-all-btn",
+                    bulkDeleteTestID: "vault-bulk-delete-btn",
+                    allSelected: isAllDraftsSelected,
+                    selectedCount: selectedDraftIds.size,
+                    busy: bulkDeletingKind === "drafts",
+                    onToggleSelectAll: () => toggleSelectAll(eligibleDrafts, isAllDraftsSelected, setSelectedDraftIds),
+                    onBulkDelete: () => handleBulkDelete("drafts"),
+                  })}
               </View>
               {filteredDrafts.map(renderDraftCard)}
             </View>
@@ -689,11 +776,29 @@ export default function DocumentVault() {
 
           {(activeTab === "all" || activeTab === "documents") && filteredDocs.length > 0 && (
             <View>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="document-text-outline" size={16} color={colors.brandPrimary} />
-                <Text style={[styles.sectionTitle, { color: colors.onSurface }]}>
-                  {ui(`Generated Documents & Downloads (${filteredDocs.length})`, `તૈયાર થયેલા દસ્તાવેજો અને ડાઉનલોડ્સ (${filteredDocs.length})`)}
-                </Text>
+              <View
+                style={[
+                  styles.sectionHeader,
+                  { justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: Spacing.xs },
+                ]}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}>
+                  <Ionicons name="document-text-outline" size={16} color={colors.brandPrimary} />
+                  <Text style={[styles.sectionTitle, { color: colors.onSurface }]}>
+                    {ui(`Generated Documents & Downloads (${filteredDocs.length})`, `તૈયાર થયેલા દસ્તાવેજો અને ડાઉનલોડ્સ (${filteredDocs.length})`)}
+                  </Text>
+                </View>
+
+                {eligibleDocs.length > 0 &&
+                  renderBulkToolbar({
+                    selectAllTestID: "vault-doc-select-all-btn",
+                    bulkDeleteTestID: "vault-doc-bulk-delete-btn",
+                    allSelected: isAllDocsSelected,
+                    selectedCount: selectedDocIds.size,
+                    busy: bulkDeletingKind === "docs",
+                    onToggleSelectAll: () => toggleSelectAll(eligibleDocs, isAllDocsSelected, setSelectedDocIds),
+                    onBulkDelete: () => handleBulkDelete("docs"),
+                  })}
               </View>
               {filteredDocs.map(renderDocumentCard)}
             </View>

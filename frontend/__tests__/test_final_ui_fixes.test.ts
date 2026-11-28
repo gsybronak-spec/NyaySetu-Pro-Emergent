@@ -32,11 +32,16 @@ export async function runFinalUIFixesTests() {
   assert.ok(desktopPageFile.includes("Pressable"), "DesktopPage uses Pressable for StatCard");
   console.log("PASS Req 2: All four existing StatCards are clickable with exact routing and testIDs.");
 
-  // REQUIREMENT 3: Document Vault Draft Select All & Bulk Delete
-  assert.ok(vaultFile.includes('testID="vault-select-all-btn"'), "Vault must contain vault-select-all-btn");
-  assert.ok(vaultFile.includes('testID="vault-bulk-delete-btn"'), "Vault must contain vault-bulk-delete-btn");
+  // REQUIREMENT 3: Document Vault Draft & Generated Document Select All & Bulk Delete
+  assert.ok(vaultFile.includes('selectAllTestID: "vault-select-all-btn"'), "Vault must contain draft vault-select-all-btn");
+  assert.ok(vaultFile.includes('bulkDeleteTestID: "vault-bulk-delete-btn"'), "Vault must contain draft vault-bulk-delete-btn");
+  assert.ok(vaultFile.includes('selectAllTestID: "vault-doc-select-all-btn"'), "Vault must contain document vault-doc-select-all-btn");
+  assert.ok(vaultFile.includes('bulkDeleteTestID: "vault-doc-bulk-delete-btn"'), "Vault must contain document vault-doc-bulk-delete-btn");
   assert.ok(vaultFile.includes('testID={`vault-draft-checkbox-${draftId}`}'), "Vault must contain individual draft checkboxes");
+  assert.ok(vaultFile.includes('testID={`vault-doc-checkbox-${docId}`}'), "Vault must contain individual document checkboxes");
   assert.ok(vaultFile.includes('testID={`vault-del-draft-${draftId}`}'), "Vault must contain individual draft delete buttons");
+  assert.ok(vaultFile.includes('testID={`vault-del-doc-${docId}`}'), "Vault must contain individual document delete buttons");
+  assert.ok(vaultFile.includes("api.deleteApplication"), "Vault bulk/single delete must call api.deleteApplication for generated documents");
 
   // Query parameter tab support
   assert.ok(vaultFile.includes("useLocalSearchParams"), "Vault must read useLocalSearchParams");

@@ -239,7 +239,79 @@ export async function runDraftBulkDeleteTests() {
   assert.ok(!reloadedDrafts.some((d) => d.id === "draft_user1_exemption_arji_none"), "Deleted draft must not reappear");
   console.log("PASS Test 10: Refresh verifies deleted drafts do not reappear in database.");
 
-  console.log("=== ALL 10 DRAFT BULK DELETE UNIT TESTS PASSED SUCCESSFULLY ===");
+  // 11. Vault Generated Documents Select All, Deselect All & Bulk Delete
+  let mockDocs = [
+    { id: "doc_1", template_id: "mudat_arji", template_name: "મુદત અરજી", format: "pdf" },
+    { id: "doc_2", template_id: "vakilatnama_civil", template_name: "વકાલાતનામું", format: "pdf" },
+    { _id: "doc_3", template_id: "exemption_arji", template_name: "હાજરી માફી", format: "docx" },
+  ];
+  let selectedDocIds = new Set<string>();
+  const getDocId = (d: any) => d.id || d._id || "";
+  const docApi = {
+    deleteApplication: async (id: string) => {
+      if (id === "doc_fail") throw new Error("Server error");
+      mockDocs = mockDocs.filter((d) => getDocId(d) !== id);
+      return { success: true };
+    },
+  };
+
+  // Select All selects all visible eligible documents (supports id and _id)
+  selectedDocIds = new Set(mockDocs.map(getDocId).filter(Boolean));
+  assert.strictEqual(selectedDocIds.size, 3);
+  assert.ok(mockDocs.every((d) => selectedDocIds.has(getDocId(d))), "Select All selects every vault document");
+
+  // Deselect one + Deselect All
+  selectedDocIds.delete("doc_2");
+  assert.strictEqual(selectedDocIds.size, 2);
+  selectedDocIds = new Set();
+  assert.strictEqual(selectedDocIds.size, 0);
+
+  // Confirm Cancel preserves all vault documents
+  selectedDocIds = new Set(["doc_1", "doc_2"]);
+  let docConfirmCancelled = true;
+  if (!docConfirmCancelled) {
+    await Promise.all(Array.from(selectedDocIds).map(docApi.deleteApplication));
+  }
+  assert.strictEqual(mockDocs.length, 3, "Cancel must leave all vault documents intact");
+
+  // Bulk delete deletes selected vault docs via deleteApplication and preserves unselected ones
+  const deletedDocOk: string[] = [];
+  await Promise.all(
+    Array.from(selectedDocIds).map(async (id) => {
+      await docApi.deleteApplication(id);
+      deletedDocOk.push(id);
+    })
+  );
+  deletedDocOk.forEach((id) => selectedDocIds.delete(id));
+  assert.strictEqual(mockDocs.length, 1);
+  assert.strictEqual(getDocId(mockDocs[0]), "doc_3");
+  assert.strictEqual(selectedDocIds.size, 0);
+  console.log("PASS Test 11: Vault Generated Documents Select All, Deselect All, Cancel, and Bulk Delete verified.");
+
+  // 12. Vault Document Partial Failure keeps failed item & selection intact
+  mockDocs.push({ id: "doc_fail", template_id: "samadhan_purshish", template_name: "સમાધાન", format: "pdf" });
+  selectedDocIds = new Set(["doc_3", "doc_fail"]);
+  const docSuccess: string[] = [];
+  const docFailed: string[] = [];
+  await Promise.all(
+    Array.from(selectedDocIds).map(async (id) => {
+      try {
+        await docApi.deleteApplication(id);
+        docSuccess.push(id);
+      } catch {
+        docFailed.push(id);
+      }
+    })
+  );
+  docSuccess.forEach((id) => selectedDocIds.delete(id));
+  assert.strictEqual(docSuccess.length, 1);
+  assert.strictEqual(docFailed.length, 1);
+  assert.strictEqual(mockDocs.length, 1);
+  assert.strictEqual(getDocId(mockDocs[0]), "doc_fail");
+  assert.ok(selectedDocIds.has("doc_fail"), "Failed vault document stays selected for retry");
+  console.log("PASS Test 12: Vault Generated Documents partial failure recovery verified.");
+
+  console.log("=== ALL 12 VAULT & DRAFT BULK DELETE UNIT TESTS PASSED SUCCESSFULLY ===");
 }
 
 if (typeof require !== "undefined" && require.main === module) {
