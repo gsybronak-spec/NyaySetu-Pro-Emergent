@@ -2358,13 +2358,7 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
                     font_name, gid_to_pua = _register_hb_subset_font(used_gids, tmpdir, family)
                     c = pdfcanvas.Canvas(buf, pagesize=pagesize)
 
-                    def draw_hb_line(text, size_pt, x_start, y_pos, align="left", width_limit=max_width, is_bold=False, underline=False, latin_override=None):
-                        if not text.strip():
-                            return
-                        latin_fn = latin_override or (hb_latin_bold if is_bold else hb_latin_norm)
-                        c.setFont(font_name, size_pt)
-                        w_shaped = _shape_hb_word(hb_font, upem, text, size_pt, latin_font=latin_fn)
-                        line_w = sum(g["adv"] for g in w_shaped)
+                    def _draw_hb_shaped(shaped_items, line_w, y_pos, align="left", x_start=margin_l, width_limit=max_width, is_bold=False, underline=False, latin_fn=hb_latin_norm, size_pt=14.0, space_adv=0.0, is_word_list=False, actual_text=""):
                         if align == "center":
                             cur_x = x_start + (width_limit - line_w) / 2.0
                         elif align == "right":
@@ -2374,23 +2368,60 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
                         start_x = cur_x
                         bold_dx = round(max(0.20, size_pt * 0.018), 2) if is_bold else 0.0
 
-                        c._code.append(f"/Span<</ActualText <FEFF{text.encode('utf-16-be').hex().upper()}> >> BDC")
-                        for g in w_shaped:
-                            if g.get("is_latin"):
-                                c.setFont(g.get("font", latin_fn), size_pt)
-                                c.drawString(cur_x + g["xoff"], y_pos + g["yoff"], g["text"])
-                                c.setFont(font_name, size_pt)
-                            elif g.get("gid") is not None and g["gid"] in gid_to_pua:
-                                ch = chr(gid_to_pua[g["gid"]])
-                                c.drawString(cur_x + g["xoff"], y_pos + g["yoff"], ch)
-                                if is_bold and bold_dx > 0:
-                                    c.drawString(cur_x + g["xoff"] + bold_dx, y_pos + g["yoff"], ch)
-                            cur_x += g["adv"]
-                        c._code.append("EMC")
+                        c.setFont(font_name, size_pt)
+                        if actual_text:
+                            c._code.append(f"/Span<</ActualText <FEFF{actual_text.encode('utf-16-be').hex().upper()}> >> BDC")
+                        words_iter = shaped_items if is_word_list else [shaped_items]
+                        for wi, w_items in enumerate(words_iter):
+                            for g in w_items:
+                                if g.get("is_latin"):
+                                    c.setFont(g.get("font", latin_fn), size_pt)
+                                    c.drawString(cur_x + g["xoff"], y_pos + g["yoff"], g["text"])
+                                    c.setFont(font_name, size_pt)
+                                elif g.get("gid") is not None and g["gid"] in gid_to_pua:
+                                    ch = chr(gid_to_pua[g["gid"]])
+                                    c.drawString(cur_x + g["xoff"], y_pos + g["yoff"], ch)
+                                    if is_bold and bold_dx > 0:
+                                        c.drawString(cur_x + g["xoff"] + bold_dx, y_pos + g["yoff"], ch)
+                                cur_x += g["adv"]
+                            if is_word_list and wi < len(words_iter) - 1:
+                                cur_x += space_adv
+                        if actual_text:
+                            c._code.append("EMC")
 
-                        if underline:
+                        if underline and line_w > 0:
                             c.setLineWidth(1.0)
                             c.line(start_x, y_pos - 2.5, start_x + line_w, y_pos - 2.5)
+
+                    def draw_hb_line(text, size_pt, x_start, y_pos, align="left", width_limit=max_width, is_bold=False, underline=False, latin_override=None, line_step=None):
+                        if not text or not text.strip():
+                            return y_pos
+                        latin_fn = latin_override or (hb_latin_bold if is_bold else hb_latin_norm)
+                        w_shaped = _shape_hb_word(hb_font, upem, text, size_pt, latin_font=latin_fn)
+                        line_w = sum(g["adv"] for g in w_shaped)
+                        if line_w <= width_limit or " " not in text.strip():
+                            _draw_hb_shaped(
+                                w_shaped, line_w, y_pos, align=align, x_start=x_start,
+                                width_limit=width_limit, is_bold=is_bold, underline=underline,
+                                latin_fn=latin_fn, size_pt=size_pt, actual_text=text,
+                            )
+                            return y_pos
+
+                        wrapped_lines, sp_adv = _wrap_hb_lines(
+                            hb_font, upem, text, size_pt, width_limit, indent_pt=0.0, latin_font=latin_fn
+                        )
+                        step = line_step if line_step is not None else round(size_pt + 4.0, 1)
+                        cur_y = y_pos
+                        for li, wln in enumerate(wrapped_lines):
+                            if li > 0:
+                                cur_y -= step
+                            _draw_hb_shaped(
+                                wln["words"], wln["width"], cur_y, align=align, x_start=x_start,
+                                width_limit=width_limit, is_bold=is_bold, underline=underline,
+                                latin_fn=latin_fn, size_pt=size_pt, space_adv=sp_adv,
+                                is_word_list=True, actual_text=wln.get("text", ""),
+                            )
+                        return cur_y
 
                     def _hb_hdr_width(text: str, sz: float) -> float:
                         return sum(g["adv"] for g in _shape_hb_word(hb_font, upem, text, sz, latin_font=hb_latin_bold))
@@ -2426,30 +2457,30 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
                     y -= 44.0
 
                     # Title: "વકીલાતનામું" with proper breathing space
-                    draw_hb_line("વકીલાતનામું", title_size, margin_l, y, align="center", width_limit=max_width, is_bold=True, underline=True)
+                    y = draw_hb_line("વકીલાતનામું", title_size, margin_l, y, align="center", width_limit=max_width, is_bold=True, underline=True, line_step=22.0)
                     y -= 36.0
 
                     # Court Heading & Mukam
                     for cln in court_lines:
                         is_first = (cln == court_lines[0])
                         sz = court_size if is_first else mukam_size
-                        draw_hb_line(cln, sz, margin_l, y, align="center", width_limit=max_width, is_bold=is_first)
+                        y = draw_hb_line(cln, sz, margin_l, y, align="center", width_limit=max_width, is_bold=is_first, line_step=(20.0 if is_first else 18.0))
                         y -= (22.0 if is_first else 20.0)
                     y -= 4.0
 
                     # Case Line
                     if case_line:
-                        draw_hb_line(case_line, case_size, margin_l, y, align="right", width_limit=max_width, is_bold=False)
+                        y = draw_hb_line(case_line, case_size, margin_l, y, align="right", width_limit=max_width, is_bold=False, line_step=18.0)
                         y -= 20.0
 
                     # Parties
                     if applicant_line:
-                        draw_hb_line(applicant_line, party_size, margin_l, y, align="left", width_limit=max_width, is_bold=False)
+                        y = draw_hb_line(applicant_line, party_size, margin_l, y, align="left", width_limit=max_width, is_bold=False, line_step=18.0)
                         y -= 20.0
-                    draw_hb_line(versus_line, versus_size, margin_l, y, align="center", width_limit=max_width, is_bold=True)
+                    y = draw_hb_line(versus_line, versus_size, margin_l, y, align="center", width_limit=max_width, is_bold=True, line_step=18.0)
                     y -= 20.0
                     if opponent_line:
-                        draw_hb_line(opponent_line, party_size, margin_l, y, align="left", width_limit=max_width, is_bold=False)
+                        y = draw_hb_line(opponent_line, party_size, margin_l, y, align="left", width_limit=max_width, is_bold=False, line_step=18.0)
                         y -= 18.0
                     y -= 6.0
 
@@ -2494,7 +2525,7 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
 
                     # Date & Place
                     for dln in date_lines:
-                        draw_hb_line(dln, date_size, margin_l, y, align="left", width_limit=max_width, is_bold=False)
+                        y = draw_hb_line(dln, date_size, margin_l, y, align="left", width_limit=max_width, is_bold=False, line_step=18.0)
                         y -= 20.0
                     y -= 24.0
 
@@ -2615,25 +2646,65 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
         toks = _get_canvas_tokens(text, is_bold)
         return sum(stringWidth(chunk, fn, size_pt) for chunk, fn in toks)
 
-    def draw_canvas_line(text, size_pt, x_start, y_pos, align="left", width_limit=max_width, is_bold=False, underline=False):
+    def _wrap_canvas_lines(text: str, size_pt: float, width_limit: float, is_bold: bool = False) -> list:
+        clean = " ".join((text or "").strip().split())
+        if not clean:
+            return []
+        if _get_token_width(clean, size_pt, is_bold) <= width_limit:
+            return [clean]
+        lines, cur = [], ""
+        for word in clean.split(" "):
+            cand = f"{cur} {word}".strip()
+            if _get_token_width(cand, size_pt, is_bold) <= width_limit:
+                cur = cand
+                continue
+            if cur:
+                lines.append(cur)
+                cur = ""
+            # Handle ultra-long unspaced token safely inside width_limit
+            if _get_token_width(word, size_pt, is_bold) <= width_limit:
+                cur = word
+            else:
+                chunk = ""
+                for ch in word:
+                    if _get_token_width(chunk + ch, size_pt, is_bold) <= width_limit or not chunk:
+                        chunk += ch
+                    else:
+                        lines.append(chunk)
+                        chunk = ch
+                cur = chunk
+        if cur:
+            lines.append(cur)
+        return lines
+
+    def draw_canvas_line(text, size_pt, x_start, y_pos, align="left", width_limit=max_width, is_bold=False, underline=False, line_step=None):
         if not text or not text.strip():
-            return
-        toks = _get_canvas_tokens(text, is_bold)
-        lw = sum(stringWidth(chunk, fn, size_pt) for chunk, fn in toks)
-        if align == "center":
-            cur_x = x_start + (width_limit - lw) / 2.0
-        elif align == "right":
-            cur_x = x_start + width_limit - lw
-        else:
-            cur_x = x_start
-        start_x = cur_x
-        for chunk, fn in toks:
-            c.setFont(fn, size_pt)
-            c.drawString(cur_x, y_pos, chunk)
-            cur_x += stringWidth(chunk, fn, size_pt)
-        if underline:
-            c.setLineWidth(1.0)
-            c.line(start_x, y_pos - 2.5, start_x + lw, y_pos - 2.5)
+            return y_pos
+        wrapped = _wrap_canvas_lines(text, size_pt, width_limit, is_bold=is_bold)
+        if not wrapped:
+            return y_pos
+        step = line_step if line_step is not None else round(size_pt + 4.0, 1)
+        cur_y = y_pos
+        for li, ln_text in enumerate(wrapped):
+            if li > 0:
+                cur_y -= step
+            toks = _get_canvas_tokens(ln_text, is_bold)
+            lw = sum(stringWidth(chunk, fn, size_pt) for chunk, fn in toks)
+            if align == "center":
+                cur_x = x_start + (width_limit - lw) / 2.0
+            elif align == "right":
+                cur_x = x_start + width_limit - lw
+            else:
+                cur_x = x_start
+            start_x = cur_x
+            for chunk, fn in toks:
+                c.setFont(fn, size_pt)
+                c.drawString(cur_x, cur_y, chunk)
+                cur_x += stringWidth(chunk, fn, size_pt)
+            if underline:
+                c.setLineWidth(1.0)
+                c.line(start_x, cur_y - 2.5, start_x + lw, cur_y - 2.5)
+        return cur_y
 
     def draw_canvas_paragraph(para_text, size_pt, x_start, y_pos, width_limit=max_width, line_height=18.0, indent_pt=28.35):
         words = para_text.strip().split()
@@ -2702,30 +2773,30 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
 
     # Title: "વકીલાતનામું" / "VAKALATNAMA" with proper breathing space
     doc_title = "વકીલાતનામું" if language == "gu" else "VAKALATNAMA"
-    draw_canvas_line(doc_title, title_size, margin_l, y, align="center", width_limit=max_width, is_bold=True, underline=True)
+    y = draw_canvas_line(doc_title, title_size, margin_l, y, align="center", width_limit=max_width, is_bold=True, underline=True, line_step=22.0)
     y -= 36.0
 
     # Court Heading & Mukam (Place)
     for cln in court_lines:
         is_first = (cln == court_lines[0])
         sz = court_size if is_first else mukam_size
-        draw_canvas_line(cln, sz, margin_l, y, align="center", width_limit=max_width, is_bold=is_first)
+        y = draw_canvas_line(cln, sz, margin_l, y, align="center", width_limit=max_width, is_bold=is_first, line_step=(20.0 if is_first else 18.0))
         y -= (22.0 if is_first else 20.0)
     y -= 4.0
 
     # Case Line
     if case_line:
-        draw_canvas_line(case_line, case_size, margin_l, y, align="right", width_limit=max_width, is_bold=False)
+        y = draw_canvas_line(case_line, case_size, margin_l, y, align="right", width_limit=max_width, is_bold=False, line_step=18.0)
         y -= 20.0
 
     # Parties
     if applicant_line:
-        draw_canvas_line(applicant_line, party_size, margin_l, y, align="left", width_limit=max_width, is_bold=False)
+        y = draw_canvas_line(applicant_line, party_size, margin_l, y, align="left", width_limit=max_width, is_bold=False, line_step=18.0)
         y -= 20.0
-    draw_canvas_line(versus_line, versus_size, margin_l, y, align="center", width_limit=max_width, is_bold=True)
+    y = draw_canvas_line(versus_line, versus_size, margin_l, y, align="center", width_limit=max_width, is_bold=True, line_step=18.0)
     y -= 20.0
     if opponent_line:
-        draw_canvas_line(opponent_line, party_size, margin_l, y, align="left", width_limit=max_width, is_bold=False)
+        y = draw_canvas_line(opponent_line, party_size, margin_l, y, align="left", width_limit=max_width, is_bold=False, line_step=18.0)
         y -= 18.0
     y -= 6.0
 
@@ -2742,7 +2813,7 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
 
     # Date & Place
     for dln in date_lines:
-        draw_canvas_line(dln, date_size, margin_l, y, align="left", width_limit=max_width, is_bold=False)
+        y = draw_canvas_line(dln, date_size, margin_l, y, align="left", width_limit=max_width, is_bold=False, line_step=18.0)
         y -= 20.0
     y -= 24.0
 

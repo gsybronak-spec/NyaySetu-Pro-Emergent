@@ -1157,6 +1157,64 @@ class TestVakilatnamaTemplate(unittest.IsolatedAsyncioTestCase):
             self.assertIn("G/5318/2026", flat)
             self.assertIn("9081719790", flat)
 
+    def test_41_long_court_title_wraps_within_margins(self):
+        """41. Regression: long English and Gujarati court headings wrap inside horizontal divider margins without overflowing."""
+        import pymupdf
+        ctx_en = {
+            "advocate_name": "Adv. J M Jadav",
+            "advocate_qualification": "B.Com LLB",
+            "advocate_enrollment_number": "G/522/2025",
+            "advocate_address": "Table no. 32, Shade A, District Court\nGandhinagar",
+            "advocate_email": "jdjadav2411@gmail.com",
+            "advocate_mobile": "9157094532",
+            "court_name": "JUDICIAL MAGISTRATE FIRST CLASS",
+            "place": "Gandhinagar",
+            "case_type": "Regular Civil Suit",
+            "case_number": "666",
+            "party_1_role": "Plaintiff",
+            "party_1_name": "Fff",
+            "party_2_role": "Defendant",
+            "party_2_name": "Njjj",
+            "advocate_for": "Plaintiff",
+            "date": "28-11-2026",
+            "party_signature_name": "Fff",
+        }
+        ctx_gu = {
+            **ctx_en,
+            "advocate_name": "એડવોકેટ જે એમ જાદવ",
+            "advocate_address": "ગાંધીનગર, ગુજરાત",
+            "court_name": "અધિક સિનિયર સિવિલ જજ અને જ્યુડિશિયલ મેજીસ્ટ્રેટ ફર્સ્ટ ક્લાસ",
+            "place": "ગાંધીનગર",
+            "case_type": "દિવાની દાવો",
+            "party_1_role": "વાદી",
+            "party_1_name": "મહેશભાઈ પટેલ",
+            "party_2_role": "પ્રતિવાદી",
+            "party_2_name": "રમેશભાઈ શાહ",
+            "advocate_for": "વાદી",
+            "party_signature_name": "મહેશભાઈ પટેલ",
+        }
+        margin_l = 4.0 * 28.3465
+        for tid in ("vakilatnama_civil", "vakilatnama_criminal"):
+            for lang, cdata in (("en", ctx_en), ("gu", ctx_gu)):
+                b64, _ = doc_generator.generate_pdf_detailed(
+                    [], lang, settings=self.tpl_civ["settings"], template_id=tid, ctx=cdata
+                )
+                doc = pymupdf.open(stream=base64.b64decode(b64), filetype="pdf")
+                try:
+                    self.assertEqual(len(doc), 1, f"{tid} ({lang}) must fit on 1 page with wrapped heading")
+                    page = doc[0]
+                    margin_r_x = page.rect.width - margin_l
+                    lines = [
+                        ln for b in page.get_text("dict")["blocks"] for ln in b.get("lines", [])
+                    ]
+                    for ln in lines:
+                        x0, _, x1, _ = ln["bbox"]
+                        txt = "".join(sp["text"] for sp in ln["spans"]).strip()
+                        self.assertGreaterEqual(x0, margin_l - 1.0, f"{tid} ({lang}) overflowed left margin: {txt}")
+                        self.assertLessEqual(x1, margin_r_x + 1.0, f"{tid} ({lang}) overflowed right margin: {txt}")
+                finally:
+                    doc.close()
+
 
 if __name__ == "__main__":
     unittest.main()
