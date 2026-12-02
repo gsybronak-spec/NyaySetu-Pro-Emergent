@@ -2024,6 +2024,101 @@ def _render_advocate_header_block(c, advocate_lines, margin_l, max_width, y_star
     return adv_y
 
 
+_ROLE_SIDE_CANONICAL = {
+    "plaintiff": "plaintiff",
+    "defendant": "defendant",
+    "applicant": "applicant",
+    "opponent": "opponent",
+    "respondent": "opponent",
+    "opponent / respondent": "opponent",
+    "complainant": "complainant",
+    "accused": "accused",
+    "વાદી": "plaintiff",
+    "પ્રતિવાદી": "defendant",
+    "અરજદાર": "applicant",
+    "સામાવાળા": "opponent",
+    "સામેવાળા": "opponent",
+    "ફરિયાદી": "complainant",
+    "ફરીયાદી": "complainant",
+    "આરોપી": "accused",
+}
+_PARTY_1_SIDE_ROLES = {"complainant", "applicant", "plaintiff"}
+_PARTY_2_SIDE_ROLES = {"accused", "opponent", "defendant"}
+
+
+def _norm_party_role(role) -> str:
+    raw = str(role or "").strip()
+    if not raw:
+        return ""
+    low = raw.lower()
+    if low in _ROLE_SIDE_CANONICAL:
+        return _ROLE_SIDE_CANONICAL[low]
+    if raw in _ROLE_SIDE_CANONICAL:
+        return _ROLE_SIDE_CANONICAL[raw]
+    if "opponent" in low or "respondent" in low:
+        return "opponent"
+    if "defendant" in low:
+        return "defendant"
+    if "accused" in low:
+        return "accused"
+    if "complainant" in low:
+        return "complainant"
+    if "applicant" in low:
+        return "applicant"
+    if "plaintiff" in low:
+        return "plaintiff"
+    return low
+
+
+def _side_from_selector(selector, p1_role=None, p2_role=None):
+    raw = str(selector or "").strip()
+    if not raw:
+        return None
+    low = raw.lower()
+    if low in ("party_1", "party1", "party"):
+        return "party_1"
+    if low in ("party_2", "party2", "opposite"):
+        return "party_2"
+    if low == "other":
+        return "other"
+    n_sel = _norm_party_role(raw)
+    n_p1 = _norm_party_role(p1_role)
+    n_p2 = _norm_party_role(p2_role)
+    if n_p2 and n_sel == n_p2 and n_sel != n_p1:
+        return "party_2"
+    if n_p1 and n_sel == n_p1 and n_sel != n_p2:
+        return "party_1"
+    if n_sel in _PARTY_2_SIDE_ROLES:
+        return "party_2"
+    if n_sel in _PARTY_1_SIDE_ROLES:
+        return "party_1"
+    return None
+
+
+def resolve_represented_party_side(ctx: dict, values: dict = None):
+    """Resolve represented side ('party_1' | 'party_2' | 'other' | None) from ctx/values.
+
+    `advocate_for` ('Appearing On Behalf Of') wins over any stale/defaulted
+    `representing_party` or `advocate_side`.
+    """
+    src = ctx or {}
+    vals = values or {}
+    p1_role = src.get("party_1_role") or src.get("party_role") or vals.get("party_1_role") or vals.get("party_role")
+    p2_role = src.get("party_2_role") or src.get("opposite_party_role") or vals.get("party_2_role") or vals.get("opposite_party_role")
+    for sel in (
+        vals.get("advocate_for"),
+        src.get("advocate_for"),
+        vals.get("representing_party"),
+        src.get("representing_party"),
+        vals.get("advocate_side"),
+        src.get("advocate_side"),
+    ):
+        side = _side_from_selector(sel, p1_role, p2_role)
+        if side:
+            return side
+    return None
+
+
 def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings: dict = None, ctx: dict = None):
     """Specialized precision renderer for Vakalatnama documents to mirror the authoritative source PDFs."""
     register_fonts()
@@ -2263,12 +2358,14 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
     elif "party_sign_name" in ctx and ctx.get("party_sign_name") is not None:
         raw_pn = str(ctx.get("party_sign_name") or "").strip()
     else:
-        rep_side = ctx.get("representing_party") or ctx.get("advocate_side") or "party_1"
-        if rep_side in ("party_2", "opposite", "party2"):
+        rep_side = resolve_represented_party_side(ctx) or "party_1"
+        if rep_side == "party_2":
             raw_pn = str(ctx.get("party_2_name") or ctx.get("opposite_party") or "").strip()
+        elif rep_side == "other":
+            raw_pn = str(ctx.get("advocate_other_name") or "").strip()
         else:
             raw_pn = str(ctx.get("party_1_name") or ctx.get("party_name") or "").strip()
-        if not raw_pn and extracted_pn:
+        if not raw_pn and not resolve_represented_party_side(ctx) and extracted_pn:
             raw_pn = extracted_pn
     p_name = clean_labels(raw_pn) if is_clean_val(raw_pn) else ""
     raw_an = (ctx.get("advocate_name") or (advocate_lines[0] if advocate_lines else "")).strip()

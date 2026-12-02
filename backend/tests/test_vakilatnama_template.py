@@ -1215,6 +1215,113 @@ class TestVakilatnamaTemplate(unittest.IsolatedAsyncioTestCase):
                 finally:
                     doc.close()
 
+    def test_42_party_signing_name_follows_advocate_for_accused_and_roles(self):
+        """42. Regression: Appearing On Behalf Of (Accused/Defendant/Opponent vs Complainant/Applicant/Plaintiff) drives Party Signing name in context & PDF."""
+        import pymupdf
+        user = {
+            "id": "test-adv-signing",
+            "advocate_name": "Adv. J M Jadav",
+            "advocate_name_gu": "એડવોકેટ જે એમ જાદવ",
+            "name": "J M Jadav",
+            "unlimited_access": True,
+            "is_owner": True,
+        }
+        class Req:
+            def __init__(self, tid, lang, vals):
+                self.template_id = tid
+                self.case_id = None
+                self.language = lang
+                self.page_size = "A4"
+                self.values = vals
+
+        # 1. Complainant = Ajay, Accused = Satkar, Appearing On Behalf Of = Accused -> Signing = Satkar (EN & GU PDF)
+        for adv_val in ("આરોપી", "Accused", "accused"):
+            vals_omitted = {
+                "template_id": "vakilatnama_criminal",
+                "court": "Chief Judicial Magistrate",
+                "district": "Gandhinagar",
+                "taluka": "Gandhinagar",
+                "case_type": "Criminal Case",
+                "case_number": "101/2026",
+                "party_1_role": "Complainant",
+                "party_1_name": "Ajay",
+                "party_2_role": "Accused",
+                "party_2_name": "Satkar",
+                "advocate_for": adv_val,
+                "advocate_name": "Adv. J M Jadav",
+            }
+            for lang in ("en", "gu"):
+                ctx = asyncio.run(server.build_render_context(user, None, dict(vals_omitted), lang))
+                self.assertEqual(ctx["party_signature_name"], "Satkar", f"{adv_val} ({lang}) must resolve Accused Satkar")
+                self.assertEqual(ctx["selected_party_name"], "Satkar")
+                self.assertEqual(ctx["representing_party"], "opposite")
+
+                res = asyncio.run(server.preview_application(Req("vakilatnama_criminal", lang, dict(vals_omitted)), user=user))
+                doc = pymupdf.open(stream=base64.b64decode(res["pdf_base64"]), filetype="pdf")
+                try:
+                    self.assertEqual(len(doc), 1)
+                    txt = doc[0].get_text()
+                    sig_marker = "Party's signature" if lang == "en" else "પક્ષકારની સહી"
+                    self.assertIn(sig_marker, txt)
+                    sig_tail = re.sub(r"\s+", " ", txt.split(sig_marker)[-1])
+                    self.assertIn("Satkar", sig_tail, f"{lang} PDF signing block must show Satkar")
+                    self.assertNotIn("Ajay", sig_tail, f"{lang} PDF signing block must NOT show Complainant Ajay")
+                finally:
+                    doc.close()
+
+        # 2. Complainant / Plaintiff / Applicant -> Party 1 (Ajay); Defendant / Opponent -> Party 2 (Satkar)
+        for role_val, exp_name in (
+            ("ફરીયાદી", "Ajay"),
+            ("Complainant", "Ajay"),
+            ("Applicant", "Ajay"),
+            ("Plaintiff", "Ajay"),
+            ("Defendant", "Satkar"),
+            ("પ્રતિવાદી", "Satkar"),
+            ("Opponent / Respondent", "Satkar"),
+            ("સામાવાળા", "Satkar"),
+        ):
+            ctx = asyncio.run(server.build_render_context(user, None, {
+                "template_id": "vakilatnama_civil",
+                "party_1_name": "Ajay",
+                "party_2_name": "Satkar",
+                "advocate_for": role_val,
+            }, "en"))
+            self.assertEqual(ctx["party_signature_name"], exp_name, f"Role {role_val} failed")
+
+        # 3. Manual override 'Satkarbhai' stays intact
+        ctx_man = asyncio.run(server.build_render_context(user, None, {
+            "template_id": "vakilatnama_criminal",
+            "party_1_name": "Ajay",
+            "party_2_name": "Satkar",
+            "advocate_for": "આરોપી",
+            "party_signature_name": "Satkarbhai",
+        }, "en"))
+        self.assertEqual(ctx_man["party_signature_name"], "Satkarbhai")
+
+        # 4. Selected Accused name empty -> NEVER falls back to Complainant Ajay (verified in context & PDF)
+        ctx_empty_acc = asyncio.run(server.build_render_context(user, None, {
+            "template_id": "vakilatnama_criminal",
+            "court": "Chief Judicial Magistrate",
+            "district": "Gandhinagar",
+            "case_type": "Criminal Case",
+            "case_number": "101/2026",
+            "party_1_role": "Complainant",
+            "party_1_name": "Ajay",
+            "party_2_role": "Accused",
+            "party_2_name": "",
+            "advocate_for": "આરોપી",
+        }, "en"))
+        self.assertEqual(ctx_empty_acc["party_signature_name"], "", "Empty Accused must NOT fall back to Ajay")
+        b64_empty, _ = doc_generator.generate_pdf_detailed(
+            [], "en", settings=self.tpl_crim["settings"], template_id="vakilatnama_criminal", ctx=ctx_empty_acc
+        )
+        doc_empty = pymupdf.open(stream=base64.b64decode(b64_empty), filetype="pdf")
+        try:
+            sig_tail = re.sub(r"\s+", " ", doc_empty[0].get_text().split("Party's signature")[-1])
+            self.assertNotIn("Ajay", sig_tail, "Empty Accused PDF must NOT leak Complainant Ajay in signature row")
+        finally:
+            doc_empty.close()
+
 
 if __name__ == "__main__":
     unittest.main()

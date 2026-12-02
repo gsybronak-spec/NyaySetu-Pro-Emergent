@@ -51,6 +51,7 @@ from doc_generator import (
     build_blocks,
     get_doc_settings,
     normalize_legal_text,
+    resolve_represented_party_side,
     NYAYSETU_LEGAL_FORMAT_V1,
     MASTER_LEGAL_DOC_SETTINGS,
 )
@@ -7046,6 +7047,8 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
         ctx["advocate_logo"] = user.get("logo_url") or user.get("logo") or ""
 
     # Vakalatnama specific fields: party_signature_name and advocate_for
+    rep_side = resolve_represented_party_side(ctx, values) or "party_1"
+
     if "party_signature_name" in values and values.get("party_signature_name") is not None:
         ctx["party_signature_name"] = str(values.get("party_signature_name") or "").strip()
         ctx["party_sign_name"] = ctx["party_signature_name"]
@@ -7056,9 +7059,10 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
         if not ctx.get("party_signature_name"):
             ctx["party_signature_name"] = str(ctx.get("party_sign_name") or "").strip()
         if not ctx.get("party_signature_name"):
-            rep_side = ctx.get("representing_party") or ctx.get("advocate_side") or "party_1"
-            if rep_side in ("party_2", "opposite", "party2"):
+            if rep_side == "party_2":
                 ctx["party_signature_name"] = str(ctx.get("party_2_name") or ctx.get("opposite_party") or "").strip()
+            elif rep_side == "other":
+                ctx["party_signature_name"] = str(ctx.get("advocate_other_name") or "").strip()
             else:
                 ctx["party_signature_name"] = str(ctx.get("party_1_name") or ctx.get("party_name") or "").strip()
         if ctx.get("party_signature_name") and not ctx.get("party_sign_name"):
@@ -7069,18 +7073,17 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
         ctx["advocate_for"] = resolve_party_role_label(raw_adv_for, language)
 
     # Signature/pleading role & derived party info — the side the advocate represents.
-    side = ctx.get("representing_party") or ctx.get("advocate_side") or "party"
-    if side in ("party", "party1", "party_1", "complainant", "plaintiff", "applicant"):
+    if rep_side == "party_1":
         ctx["selected_party_role"] = ctx.get("party_1_role") or ctx.get("party_role") or ""
         ctx["selected_party_name"] = ctx.get("party_1_name") or ctx.get("party_name") or ""
         ctx["representing_party"] = "party"
         ctx["representing_party_role"] = ctx["selected_party_role"]
-    elif side in ("opposite", "party2", "party_2", "accused", "defendant", "opponent"):
+    elif rep_side == "party_2":
         ctx["selected_party_role"] = ctx.get("party_2_role") or ctx.get("opposite_party_role") or ""
         ctx["selected_party_name"] = ctx.get("party_2_name") or ctx.get("opposite_party") or ""
         ctx["representing_party"] = "opposite"
         ctx["representing_party_role"] = ctx["selected_party_role"]
-    elif side == "other":
+    elif rep_side == "other":
         ctx["selected_party_role"] = ctx.get("advocate_other") or ("ત્રાહિત પક્ષ" if language == "gu" else "Third Party")
         ctx["selected_party_name"] = ctx.get("advocate_other_name") or ""
         ctx["representing_party"] = "other"

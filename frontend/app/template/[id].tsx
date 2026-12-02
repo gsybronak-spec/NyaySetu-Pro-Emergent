@@ -20,6 +20,12 @@ import { Dropdown } from "@/src/components/Dropdown";
 import { DateField } from "@/src/components/DateField";
 import { formatDateDisplay, isISODate } from "@/src/utils/date";
 import { formatAdvocateName } from "@/src/utils/advocate";
+import {
+  applyVakalatnamaFieldUpdate,
+  initVakalatnamaSigningState,
+  resolveVakalatnamaDefaultSigningName,
+  resolveVakalatnamaPartySide,
+} from "@/src/utils/vakalatnama";
 import { openSavedDocument, saveDocumentDetailed, shareDocumentFile } from "@/src/utils/download";
 import { useTheme } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
@@ -231,6 +237,7 @@ export default function TemplateApplication() {
   languageRef.current = language;
   const debounceTimerRef = useRef<any>(null);
   const fetchPreviewPdfRef = useRef<any>(null);
+  const partySignManualRef = useRef<boolean>(false);
 
   // Catalog datasets for No-Case mode
   const [districts, setDistricts] = useState<any[]>(() => catalogCache.peekDistricts());
@@ -439,7 +446,14 @@ export default function TemplateApplication() {
       initialValues["sanad_number"] = initialValues["advocate_enrollment_no"];
       initialValues["bar_council_no"] = initialValues["advocate_enrollment_no"];
       initialValues["advocate_email"] = me?.email || me?.advocate_email || "";
-      if (isVakalatnama) {
+      const isVakTpl =
+        templateId === "vakilatnama_criminal" ||
+        templateId === "vakilatnama_civil" ||
+        Boolean(templateId?.startsWith("vakilatnama")) ||
+        t?.id === "vakilatnama_criminal" ||
+        t?.id === "vakilatnama_civil" ||
+        Boolean(t?.settings?.is_vakalatnama);
+      if (isVakTpl) {
         if (initialValues["party_signature_name"] === undefined) {
           delete initialValues["party_signature_name"];
         }
@@ -456,7 +470,10 @@ export default function TemplateApplication() {
         const distLabel = distObj ? (language === "gu" ? distObj.gu : distObj.en) : (dVal || "");
         initialValues["place"] = tVal ? `${tVal}, ${distLabel}` : distLabel;
       }
-      initialValues["representing_party"] = initialValues["representing_party"] || "party";
+      const tplHasRepParty = (t?.fields || []).some((f: any) => f.key === "representing_party");
+      if (tplHasRepParty) {
+        initialValues["representing_party"] = initialValues["representing_party"] || "party";
+      }
       initialValues["today"] = new Date().toLocaleDateString("en-GB").replace(/\//g, "-");
 
       // Support f.default for template fields (e.g. disinterested_party dropdown)
@@ -478,16 +495,11 @@ export default function TemplateApplication() {
           ? savedApp.form_values || savedApp.values || {}
           : null;
 
-      setValues((prev) => ({
-        ...initialValues,
-        ...(savedAppValues || {}),
-        ...prev,
-      }));
-
       if (savedApp?.language && !params.lang) {
         setLanguage(savedApp.language === "en" ? "en" : "gu");
       }
 
+      let draftValues: Record<string, any> | null = null;
       if (params.draft === "1" && Array.isArray(drafts) && drafts.length > 0) {
         const baseKey = templateId.replace(/_(gu|en)$/, "");
         const d = drafts.find((x: any) => {
@@ -497,10 +509,22 @@ export default function TemplateApplication() {
           return matchTpl && matchCase;
         });
         if (d) {
-          setValues((prev) => ({ ...prev, ...(d.values || {}) }));
+          draftValues = d.values || {};
           if (d.language && !params.lang) setLanguage(d.language);
         }
       }
+
+      setValues((prev) => {
+        const merged = {
+          ...initialValues,
+          ...(savedAppValues || {}),
+          ...(draftValues || {}),
+          ...prev,
+        };
+        const { nextValues, isManual } = initVakalatnamaSigningState(merged, isVakTpl);
+        partySignManualRef.current = isManual;
+        return nextValues;
+      });
       initialLoadDone.current = true;
     } catch (e: any) {
       console.error("[template] load failed", e);
@@ -558,8 +582,23 @@ export default function TemplateApplication() {
   }, [values, language, loading, templateId, caseId, activeApplicationId]);
 
   const update = (k: string, v: any) => {
+    if (isVakalatnama && k === "party_signature_name") {
+      const strVal = String(v ?? "");
+      if (strVal.trim() === "") {
+        partySignManualRef.current = false;
+      } else {
+        const defName = resolveVakalatnamaDefaultSigningName(valuesRef.current);
+        partySignManualRef.current = strVal.trim() !== defName.trim();
+      }
+    }
     setValues((prev) => {
-      const next = { ...prev, [k]: v };
+      const { next } = applyVakalatnamaFieldUpdate(
+        prev,
+        k,
+        v,
+        isVakalatnama,
+        partySignManualRef.current
+      );
       if (k === "court") next["court_name"] = v;
       if (k === "court_name") next["court"] = v;
       if ((templateId === "closing_purshish" || templateId === "closing_argument_right_application" || templateId === "reopen_right_to_argue_application" || templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish" || templateId === "warrant_no_hath_bido_apvani_arji" || templateId === "document_exhibit_application" || templateId === "aanke_padvani_arji") && (k === "advocate_for" || k === "party_1_role" || k === "party_2_role")) {
@@ -623,6 +662,7 @@ export default function TemplateApplication() {
           next["copy_request_purpose_custom"] = "";
         }
       }
+      valuesRef.current = next;
       return next;
     });
   };
@@ -667,19 +707,27 @@ export default function TemplateApplication() {
       out[k] = isISODate(val) ? formatDateDisplay(val) : val;
     }
     out["template_id"] = templateId;
-    const rep = out["representing_party"] || out["advocate_side"] || "party_1";
-    if (rep === "party" || rep === "party1" || rep === "party_1" || rep === "complainant" || rep === "plaintiff" || rep === "applicant") {
+    const repSide = resolveVakalatnamaPartySide(out);
+    if (repSide === "party_1") {
       out["selected_party_role"] = out["party_1_role"] || out["party_role"] || "";
       out["selected_party_name"] = out["party_1_name"] || out["party_name"] || "";
       out["representing_party"] = "party_1";
       out["advocate_side"] = "party";
       out["representing_party_role"] = out["selected_party_role"];
-    } else if (rep === "opposite" || rep === "party2" || rep === "party_2" || rep === "accused" || rep === "defendant" || rep === "opponent") {
+    } else if (repSide === "party_2") {
       out["selected_party_role"] = out["party_2_role"] || out["opposite_party_role"] || "";
       out["selected_party_name"] = out["party_2_name"] || out["opposite_party"] || "";
       out["representing_party"] = "party_2";
       out["advocate_side"] = "opposite";
       out["representing_party_role"] = out["selected_party_role"];
+    } else if (out["representing_party"] === "other" || out["advocate_side"] === "other") {
+      out["representing_party"] = "other";
+    }
+    if (isVakalatnama) {
+      if (!partySignManualRef.current && !String(out["party_signature_name"] ?? "").trim()) {
+        out["party_signature_name"] = resolveVakalatnamaDefaultSigningName(out);
+      }
+      out["party_sign_name"] = out["party_signature_name"] ?? "";
     }
 
     // Bidirectional sync and localized resolution for court and court_name
@@ -1146,11 +1194,24 @@ export default function TemplateApplication() {
   const getCleanBaseFilename = () =>
     (filename || "document").replace(/\.(pdf|docx|odt|png|zip)$/i, "").trim() || "document";
 
+  const syncClearedSigningName = (): Record<string, any> => {
+    const cur = valuesRef.current;
+    if (isVakalatnama && !partySignManualRef.current && !String(cur.party_signature_name ?? "").trim()) {
+      const restored = resolveVakalatnamaDefaultSigningName(cur);
+      if (restored) {
+        update("party_signature_name", restored);
+        return { ...cur, party_signature_name: restored };
+      }
+    }
+    return cur;
+  };
+
   const genPreview = async () => {
     if (!validateFormReady()) return;
+    const submitValues = syncClearedSigningName();
     setBusy(true);
     try {
-      const res = await api.previewApp({ template_id: resolveTemplateId(templateId, language) || templateId, case_id: caseId, language, values: toDocValues(values) });
+      const res = await api.previewApp({ template_id: resolveTemplateId(templateId, language) || templateId, case_id: caseId, language, values: toDocValues(submitValues) });
       setPreview(res.content);
       setBlocks(res.blocks || []);
       if (res?.pdf_base64) {
@@ -1166,13 +1227,14 @@ export default function TemplateApplication() {
 
   const saveApplicationChanges = async () => {
     if (!activeApplicationId || !validateFormReady()) return;
+    const submitValues = syncClearedSigningName();
     setSavingApplication(true);
     try {
       await api.updateApplication(activeApplicationId, {
         template_id: resolveTemplateId(templateId, language) || templateId,
         case_id: caseId,
         language,
-        values: toDocValues(values),
+        values: toDocValues(submitValues),
         form_values: values,
         filename: getCleanBaseFilename(),
       });
@@ -1262,6 +1324,7 @@ export default function TemplateApplication() {
     setBusy(true);
     setDownloading(format);
     setNotice(null);
+    const submitValues = syncClearedSigningName();
     const wasUpdate = Boolean(activeApplicationId);
     try {
       const res = await api.downloadApp({
@@ -1269,7 +1332,7 @@ export default function TemplateApplication() {
         template_id: resolveTemplateId(templateId, language) || templateId,
         case_id: caseId,
         language,
-        values: toDocValues(values),
+        values: toDocValues(submitValues),
         form_values: values,
         format,
         filename: `${getCleanBaseFilename()}.${format}`,
@@ -2184,15 +2247,27 @@ export default function TemplateApplication() {
               />
             )}
 
-            {isVakalatnama && (
-              <Field
-                testID="field-party_signature_name"
-                label={language === "gu" ? "પક્ષકારનું નામ (સહી કરનાર) (વૈકલ્પિક)" : "Name of Party Signing (Optional)"}
-                placeholder={values.party_1_name ? values.party_1_name : (language === "gu" ? "ખાલી રાખશો તો સહી માટે ખાલી લીટી આવશે" : "Leave blank to render blank underline for signing")}
-                value={values.party_signature_name !== undefined ? values.party_signature_name : ""}
-                onChangeText={(v) => update("party_signature_name", v)}
-              />
-            )}
+            {isVakalatnama && (() => {
+              const defaultSigningName = resolveVakalatnamaDefaultSigningName(values);
+              return (
+                <Field
+                  testID="field-party_signature_name"
+                  label={language === "gu" ? "પક્ષકારનું નામ (સહી કરનાર) (વૈકલ્પિક)" : "Name of Party Signing (Optional)"}
+                  placeholder={
+                    defaultSigningName ||
+                    (language === "gu" ? "સહી કરનાર પક્ષકારનું નામ" : "Name of party signing")
+                  }
+                  value={values.party_signature_name !== undefined ? values.party_signature_name : ""}
+                  onChangeText={(v) => update("party_signature_name", v)}
+                  onBlur={() => {
+                    if (!partySignManualRef.current && !String(valuesRef.current.party_signature_name ?? "").trim()) {
+                      const fallback = resolveVakalatnamaDefaultSigningName(valuesRef.current);
+                      if (fallback) update("party_signature_name", fallback);
+                    }
+                  }}
+                />
+              );
+            })()}
 
             {appSpecificFields.map((f: any) => renderFieldInput(f))}
 
