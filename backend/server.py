@@ -7352,8 +7352,11 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
             "Accused is in jail in connection with another offense, which": "the accused is in jail in connection with another offense, which",
             "Other": "Other",
         }
-        if ctx.get("argument_failure_reason") in reason_map_en:
-            ctx["argument_failure_reason"] = reason_map_en[ctx["argument_failure_reason"]]
+        _arg_r = ctx.get("argument_failure_reason")
+        if _arg_r:
+            _mapped_arg = reason_map_en.get(_arg_r) or reason_map_en.get(f"{_arg_r}, which")
+            if _mapped_arg:
+                ctx["argument_failure_reason"] = _mapped_arg
 
     # FS Right Reopen Application (એફ.એસ.નો હક ફરીથી ખોલવાની અરજી / Application for Reopening Further Statement (F.S.) Right)
     is_fs_reopen_app = (tpl_id in ("fs_right_reopen_application", "fs_right_reopen_application_gu", "fs_right_reopen_application_en") or "fs_failure_reason" in ctx or "fs_failure_reason" in values)
@@ -7397,8 +7400,11 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
                 "We had gone out of town for business, which": "we had gone out of town for business, which",
                 "The accused is in jail in connection with another offense, which": "the accused is in jail in connection with another offense, which",
             }
-            if ctx.get("fs_failure_reason") in fs_reason_map_en:
-                ctx["fs_failure_reason"] = fs_reason_map_en[ctx["fs_failure_reason"]]
+            _fs_r = ctx.get("fs_failure_reason")
+            if _fs_r:
+                _mapped_fs = fs_reason_map_en.get(_fs_r) or fs_reason_map_en.get(f"{_fs_r}, which")
+                if _mapped_fs:
+                    ctx["fs_failure_reason"] = _mapped_fs
 
         if language == "gu":
             eff_adv_role = ctx.get("advocate_for_role") or ctx.get("advocate_for")

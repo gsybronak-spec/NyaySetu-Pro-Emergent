@@ -142,7 +142,7 @@ class TestExemptionArjiTemplate(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(opts, ["આરોપી", "સામાવાળા", "પ્રતિવાદી"])
 
     def test_07_absence_reason_dropdown_options(self):
-        """7. Verify absence_reason has exactly 6 canonical options character-for-character."""
+        """7. Verify absence_reason has exactly 6 canonical Gujarati & English options."""
         f = next(f for f in self.tpl["fields"] if f["key"] == "absence_reason")
         opts = [o["label_gu"] if isinstance(o, dict) else o for o in f["options"]]
         expected_options = [
@@ -155,6 +155,18 @@ class TestExemptionArjiTemplate(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertEqual(len(opts), 6)
         self.assertEqual(opts, expected_options)
+        en_opts = [o["label_en"] for o in f["options"]]
+        expected_en_options = [
+            "Unavoidable circumstances",
+            "Being out of station",
+            "Illness",
+            "Social commitments",
+            "Having a hearing in another court and attended that court",
+            "Other",
+        ]
+        self.assertEqual(en_opts, expected_en_options)
+        for le in en_opts:
+            self.assertFalse(re.search(r"[\u0a80-\u0aff]", le), f"Unexpected Gujarati in label_en: {le}")
 
     def test_08_advocate_for_options(self):
         """8. Verify advocate_for options include party roles."""

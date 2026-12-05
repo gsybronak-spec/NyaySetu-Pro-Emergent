@@ -157,9 +157,19 @@ class TestReopenRightToArgueApplicationTemplate(unittest.IsolatedAsyncioTestCase
         ]
         self.assertEqual(opts, expected_opts)
         self.assertEqual(len(opts), 7)
+        expected_en_opts = [
+            "Arguments not prepared",
+            "We could not attend this Hon'ble Court due to illness",
+            "We could not attend this Hon'ble Court due to social commitments",
+            "Accused's relative passed away",
+            "Accused had to travel abroad for business",
+            "Accused is in jail in connection with another offense",
+            "Other",
+        ]
+        self.assertEqual([o["label_en"] for o in reason_field.get("options", [])], expected_en_opts)
         for o in reason_field.get("options", []):
             self.assertEqual(o["label_gu"], o["value"])
-            self.assertEqual(o["label_en"], o["value"])
+            self.assertFalse(re.search(r"[\u0a80-\u0aff]", o["label_en"]))
 
     async def test_07_taluka_district_mukam_logic(self):
         """7. Verify District -> Mukam/Place auto-fill logic: place directly synchronizes with district."""

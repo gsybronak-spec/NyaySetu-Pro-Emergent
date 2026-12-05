@@ -142,6 +142,15 @@ class TestKamBoardParLevaniArjiTemplate(unittest.IsolatedAsyncioTestCase):
         self.assertIn("જામીન રજૂ કરવાના હોય", reason_opts)
         self.assertIn("હુકમ કરાવવાનો હોય", reason_opts)
         self.assertIn("અન્ય", reason_opts)
+        en_opts = [o["label_en"] for o in field_map["urgent_reason"]["options"]]
+        self.assertEqual(en_opts, [
+            "A warrant is required to be cancelled",
+            "Bail is required to be submitted",
+            "An order is required to be passed",
+            "Other",
+        ])
+        for le in en_opts:
+            self.assertFalse(re.search(r"[\u0a80-\u0aff]", le))
 
     def test_05_settings_and_layout(self):
         """5. Verify template settings: A4, 2cm top/bottom margins, 4cm left/right margins, 18pt line spacing."""

@@ -132,6 +132,18 @@ class TestFsRightReopenApplicationTemplate(unittest.IsolatedAsyncioTestCase):
             if opt != "અન્ય":
                 self.assertTrue(opt.endswith(expected_ending), f"Option '{opt}' does not end in '{expected_ending}'")
         self.assertIn("અન્ય", opts)
+        expected_en_opts = [
+            "We could not attend this Hon'ble Court due to illness",
+            "We could not attend this Hon'ble Court due to social commitments",
+            "A relative of the accused passed away",
+            "We had gone out of town for business",
+            "The accused is in jail in connection with another offense",
+            "Other",
+        ]
+        en_opts = [o["label_en"] for o in field.get("options", [])]
+        self.assertEqual(en_opts, expected_en_opts)
+        for le in en_opts:
+            self.assertFalse(re.search(r"[\u0a80-\u0aff]", le))
 
     async def test_05_optional_taluka_behavior(self):
         """5. Verify optional taluka: does not fail if taluka is omitted."""
