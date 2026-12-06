@@ -26,6 +26,11 @@ import {
   resolveVakalatnamaDefaultSigningName,
   resolveVakalatnamaPartySide,
 } from "@/src/utils/vakalatnama";
+import {
+  getMissingCustomCourtField,
+  isOtherCourtSelected,
+  resolveCustomCourtLabel,
+} from "@/src/utils/customCourt";
 import { openSavedDocument, saveDocumentDetailed, shareDocumentFile } from "@/src/utils/download";
 import { useTheme } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
@@ -731,9 +736,9 @@ export default function TemplateApplication() {
     }
 
     // Bidirectional sync and localized resolution for court and court_name
-    const isCustomCourt = out["court_source"] === "custom" || out["court"] === "other" || out["court_name"] === "other" || values.court_source === "custom" || values.court === "other" || values.court_name === "other";
+    const isCustomCourt = isOtherCourtSelected(out) || isOtherCourtSelected(values);
     if (isCustomCourt) {
-      const customCourt = (language === "gu" ? values.custom_court_name_gu : values.custom_court_name_en) || values.custom_court_name_gu || values.custom_court_name_en || "";
+      const customCourt = resolveCustomCourtLabel(values, language);
       out["court_source"] = "custom";
       out["court_id"] = null;
       out["custom_court_name_gu"] = values.custom_court_name_gu;
@@ -1121,9 +1126,9 @@ export default function TemplateApplication() {
       if (!values.district) missing.push("district");
       if (!values.court && !values.court_name) {
         missing.push("court");
-      } else if (values.court === "other" || values.court_name === "other" || values.court_source === "custom") {
-        if (!values.custom_court_name_gu?.trim()) missing.push("custom_court_name_gu");
-        if (!values.custom_court_name_en?.trim()) missing.push("custom_court_name_en");
+      } else {
+        const missingCustomCourt = getMissingCustomCourtField(values, language);
+        if (missingCustomCourt) missing.push(missingCustomCourt);
       }
       if (!values.case_type) missing.push("case_type");
       if (!values.case_number && !templateId.startsWith("jamin_bond")) missing.push("case_number");
@@ -1148,7 +1153,7 @@ export default function TemplateApplication() {
       }
     }
     return missing;
-  }, [caseId, values, appSpecificFields, templateId, hasRepresentingParty, isVakalatnama]);
+  }, [caseId, values, appSpecificFields, templateId, hasRepresentingParty, isVakalatnama, language]);
 
   const validateCustomReasons = (): boolean => {
     const showMissing = (gu: string, en: string) => {
@@ -1462,6 +1467,28 @@ export default function TemplateApplication() {
     [caseTypes, language]
   );
 
+  const renderCustomCourtFields = () => (
+    <View style={{ gap: Spacing.sm, marginTop: Spacing.xs, marginBottom: Spacing.md }}>
+      {language === "gu" ? (
+        <Field
+          testID="field-custom_court_name_gu"
+          label="કોર્ટનું નામ (ગુજરાતીમાં) *"
+          placeholder="દા.ત. મહે. પ્રિન્સિપાલ સિવિલ જજ સાહેબશ્રીની કોર્ટ"
+          value={values.custom_court_name_gu || ""}
+          onChangeText={(v) => update("custom_court_name_gu", v)}
+        />
+      ) : (
+        <Field
+          testID="field-custom_court_name_en"
+          label="English Court Name *"
+          placeholder="e.g. In the Court of Ld. Principal Civil Judge"
+          value={values.custom_court_name_en || ""}
+          onChangeText={(v) => update("custom_court_name_en", v)}
+        />
+      )}
+    </View>
+  );
+
   const renderFieldInput = (f: any) => {
     if (f.key === "other_copy_request_purpose" || f.key === "other_adjournment_reason" || (templateId === "ulat_tapas_no_haq_kholvani_arji" && (f.key === "custom_reason" || f.key === "reopen_reason_other"))) return null;
     if (f.depends_on && values[f.depends_on] !== f.show_when) return null;
@@ -1484,7 +1511,7 @@ export default function TemplateApplication() {
 
     if (f.type === "select" || f.type === "court_select") {
       if (f.source === "courts" || f.source === "case_court" || f.key === "court" || f.key === "court_name") {
-        const isOther = fvalue === "other" || values.court === "other" || values.court_name === "other" || values.court_source === "custom";
+        const isOther = fvalue === "other" || isOtherCourtSelected(values);
         const courtOptions = courts.length > 0
           ? [
               ...courts.map((c: any) => ({
@@ -1533,24 +1560,7 @@ export default function TemplateApplication() {
                 }
               }}
             />
-            {isOther && (
-              <View style={{ gap: Spacing.sm, marginTop: Spacing.xs, marginBottom: Spacing.md }}>
-                <Field
-                  testID="field-custom_court_name_gu"
-                  label={(language === "gu" ? "કોર્ટનું નામ (ગુજરાતીમાં)" : "Gujarati Court Name") + " *"}
-                  placeholder="દા.ત. મહે. પ્રિન્સિપાલ સિવિલ જજ સાહેબશ્રીની કોર્ટ"
-                  value={values.custom_court_name_gu || ""}
-                  onChangeText={(v) => update("custom_court_name_gu", v)}
-                />
-                <Field
-                  testID="field-custom_court_name_en"
-                  label={(language === "gu" ? "કોર્ટનું નામ (અંગ્રેજીમાં)" : "English Court Name") + " *"}
-                  placeholder="e.g. In the Court of Ld. Principal Civil Judge"
-                  value={values.custom_court_name_en || ""}
-                  onChangeText={(v) => update("custom_court_name_en", v)}
-                />
-              </View>
-            )}
+            {isOther && renderCustomCourtFields()}
           </View>
         );
       }
@@ -2094,7 +2104,7 @@ export default function TemplateApplication() {
                 />
 
                 {(() => {
-                  const isOther = values.court === "other" || values.court_name === "other" || values.court_source === "custom";
+                  const isOther = isOtherCourtSelected(values);
                   return (
                     <View>
                       <Dropdown
@@ -2119,24 +2129,7 @@ export default function TemplateApplication() {
                           }
                         }}
                       />
-                      {isOther && (
-                        <View style={{ gap: Spacing.sm, marginTop: Spacing.xs, marginBottom: Spacing.md }}>
-                          <Field
-                            testID="field-custom_court_name_gu"
-                            label={(language === "gu" ? "કોર્ટનું નામ (ગુજરાતીમાં)" : "Gujarati Court Name") + " *"}
-                            placeholder="દા.ત. મહે. પ્રિન્સિપાલ સિવિલ જજ સાહેબશ્રીની કોર્ટ"
-                            value={values.custom_court_name_gu || ""}
-                            onChangeText={(v) => update("custom_court_name_gu", v)}
-                          />
-                          <Field
-                            testID="field-custom_court_name_en"
-                            label={(language === "gu" ? "કોર્ટનું નામ (અંગ્રેજીમાં)" : "English Court Name") + " *"}
-                            placeholder="e.g. In the Court of Ld. Principal Civil Judge"
-                            value={values.custom_court_name_en || ""}
-                            onChangeText={(v) => update("custom_court_name_en", v)}
-                          />
-                        </View>
-                      )}
+                      {isOther && renderCustomCourtFields()}
                     </View>
                   );
                 })()}
