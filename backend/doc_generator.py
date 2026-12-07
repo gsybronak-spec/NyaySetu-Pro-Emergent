@@ -672,9 +672,10 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
 
         # 3. Case Details / Number
         is_case_details = bool(
-            re.search(r"(?:Special\s+Civil\s+Application|Civil\s+Suit|Criminal\s+Case|CMA|MACP|F\.?I\.?R\.?|કેસ|દાવા|દાવો|સૂટ|સિવિલ|રેગ્યુલર|અરજી|મુ\.અ\.|ગુ\.ર\.|પરચુરણ|પ\.અ\.|Case|Suit|Application)\s*(?:નં\.|નંબર|No\.|NO\.)", line, re.IGNORECASE)
-            or (("નં." in line or "નંબર" in line) and any(k in line for k in ("કેસ", "દાવો", "દાવા", "સૂટ", "સિવિલ", "રેગ્યુલર", "અરજી", "ગુ.ર.", "મુ.અ.", "F.I.R.", "FIR", "CMA", "MACP", "સ્પે.")))
-            or ("No." in line and any(k in line for k in ("Case", "Suit", "Application", "CMA", "MACP", "FIR", "Petition", "Civil", "Criminal", "RCS", "SCS")))
+            re.search(r"(?:Special\s+Civil\s+Application|Civil\s+Suit|Criminal\s+Case|CMA|MACP|F\.?I\.?R\.?|કેસ|દાવા|દાવો|સૂટ|સિવિલ|રેગ્યુલર|અરજી|મુ\.અ\.|ગુ\.ર\.|પરચુરણ|પ\.અ\.|ફરિયાદ|અપીલ|રિવિઝન|દરખાસ્ત|ક્લેઈમ|ભરણપોષણ|Case|Suit|Application|Complaint|Appeal|Revision|Execution|Claim|Tribunal|Petition|Matter)\s*(?:નં\.|નંબર|No\.|NO\.)", line, re.IGNORECASE)
+            or (("નં." in line or "નંબર" in line) and any(k in line for k in ("કેસ", "દાવો", "દાવા", "સૂટ", "સિવિલ", "રેગ્યુલર", "અરજી", "ગુ.ર.", "મુ.અ.", "F.I.R.", "FIR", "CMA", "MACP", "સ્પે.", "ફરિયાદ", "અપીલ", "રિવિઝન", "દરખાસ્ત", "ક્લેઈમ", "ભરણપોષણ")))
+            or ("No." in line and any(k in line for k in ("Case", "Suit", "Application", "CMA", "MACP", "FIR", "Petition", "Civil", "Criminal", "RCS", "SCS", "Complaint", "Appeal", "Revision", "Execution", "Claim", "Tribunal", "Matter")))
+            or (curr_non_idx <= 4 and ("નં. :" in line or "નંબર :" in line or "No. :" in line or "NO. :" in line))
             or line.startswith("{{case_type}}")
             or line.startswith("{{case_or_crime}}")
             or line.startswith("કેસ નં.")

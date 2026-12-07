@@ -6740,6 +6740,16 @@ async def resolve_court_label(raw_court: Optional[str], language: str, case: Opt
     return ""
 
 
+_OTHER_CASE_TYPE_MARKERS = {"other", "અન્ય", "other (અન્ય)", "અન્ય (other)"}
+
+
+def _is_other_case_type_marker(val) -> bool:
+    s = str(val or "").strip()
+    if not s:
+        return False
+    return s.lower() in _OTHER_CASE_TYPE_MARKERS or s == "અન્ય"
+
+
 async def build_render_context(user: dict, case: Optional[dict], values: dict, language: str, template_id: Optional[str] = None) -> dict:
     ctx = dict(values or {})
     tpl_id = template_id or (values or {}).get("template_id") or ("certified_copy_application" if "number_of_copies" in (values or {}) else None)
@@ -6799,9 +6809,20 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
         elif initial_court_raw and initial_court_raw != "other":
             ctx["court"] = initial_court_raw
             ctx["court_name"] = initial_court_raw
-    if isinstance(ctx.get("case_type"), str) and ctx["case_type"] in _CASE_TYPE_MAP:
-        ctobj = _CASE_TYPE_MAP[ctx["case_type"]]
+    raw_ct = ctx.get("case_type")
+    raw_ct_id = ctx.get("case_type_id")
+    custom_ct = str(ctx.get("case_type_custom") or ctx.get("custom_case_type") or "").strip()
+    if _is_other_case_type_marker(raw_ct) or (_is_other_case_type_marker(raw_ct_id) and not str(raw_ct or "").strip()):
+        ctx["case_type"] = custom_ct
+        ctx["case_type_custom"] = custom_ct
+    elif isinstance(raw_ct, str) and raw_ct in _CASE_TYPE_MAP:
+        ctobj = _CASE_TYPE_MAP[raw_ct]
         ctx["case_type"] = (ctobj.get("gu") or ctobj.get("en", "")) if language == "gu" else (ctobj.get("en") or ctobj.get("gu", ""))
+        ctx.pop("case_type_custom", None)
+    elif isinstance(raw_ct, str):
+        ctx["case_type"] = raw_ct.strip()
+        if not _is_other_case_type_marker(raw_ct_id):
+            ctx.pop("case_type_custom", None)
 
     if case:
         did = case.get("district_id") or user.get("district")
@@ -6824,11 +6845,19 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
                 ctx["court_name"] = case_court
         ctx.setdefault("case_number", case.get("case_number") or "")
         # case type
-        ct = next((x for x in CASE_TYPES if x["id"] == case.get("case_type_id")), None)
-        if ct:
-            ctx.setdefault("case_type", (ct.get("gu") or ct.get("en", "")) if language == "gu" else (ct.get("en") or ct.get("gu", "")))
+        case_ct_id = case.get("case_type_id")
+        if case_ct_id == "other":
+            case_ct_val = str(case.get("case_type_custom") or "").strip()
+            if not ctx.get("case_type") or _is_other_case_type_marker(ctx.get("case_type")):
+                ctx["case_type"] = case_ct_val
         else:
-            ctx.setdefault("case_type", case.get("case_type_custom") or "")
+            ct = (_CASE_TYPE_MAP or {}).get(case_ct_id) or next((x for x in CASE_TYPES if x["id"] == case_ct_id), None)
+            if ct:
+                resolved_case_ct = (ct.get("gu") or ct.get("en", "")) if language == "gu" else (ct.get("en") or ct.get("gu", ""))
+                if not ctx.get("case_type"):
+                    ctx["case_type"] = resolved_case_ct
+            elif not ctx.get("case_type"):
+                ctx["case_type"] = str(case.get("case_type_custom") or "").strip()
         ctx.setdefault("party_name", case.get("party_name") or "")
         ctx.setdefault("party_1_name", case.get("party_name") or "")
         ctx.setdefault("opposite_party", case.get("opposite_party") or "")
@@ -8121,10 +8150,17 @@ def _validate_template_settings(settings: Optional[dict]) -> None:
     _validate_page_size(settings.get("page_size"))
 
 
-def validate_template_requirements(t: dict, ctx: dict, language: str = "en") -> None:
+def validate_template_requirements(t: dict, ctx: dict, language: str = "en", raw_values: Optional[dict] = None) -> None:
     """Enforce required fields defined by the specific template being generated.
     Case-level fields that are not required by this specific template do NOT block.
     """
+    if raw_values is not None:
+        raw_ct = raw_values.get("case_type")
+        raw_ct_id = raw_values.get("case_type_id")
+        if (_is_other_case_type_marker(raw_ct) or (_is_other_case_type_marker(raw_ct_id) and not str(raw_ct or "").strip())) and not str(ctx.get("case_type") or "").strip():
+            msg = "કૃપા કરીને કેસનો પ્રકાર લખો." if language == "gu" else "Please specify the custom case type."
+            raise HTTPException(400, msg)
+
     fields = t.get("fields") or []
     missing = []
     for f in fields:
@@ -8184,7 +8220,7 @@ async def preview_application(req: GenerateReq, user=Depends(get_user)):
         _snap = await db.collection("cases").document(req.case_id).get()
         case = _snap.to_dict() if _snap.exists else None
     ctx = await build_render_context(user, case, req.values, req.language, template_id=t.get("id", req.template_id))
-    validate_template_requirements(t, ctx, req.language)
+    validate_template_requirements(t, ctx, req.language, raw_values=req.values)
     tpl = t["content_gu"] if req.language == "gu" else t["content_en"]
     rendered = render_template(tpl, ctx)
     blocks = build_blocks(rendered, t["name_en"], t["name_gu"],
@@ -8251,7 +8287,7 @@ async def download_application(req: DownloadReq, user=Depends(get_user)):
         _case_snap = await db.collection("cases").document(req.case_id).get()
         case = _case_snap.to_dict() if _case_snap.exists else None
     ctx = await build_render_context(user, case, req.values, req.language, template_id=t.get("id", req.template_id))
-    validate_template_requirements(t, ctx, req.language)
+    validate_template_requirements(t, ctx, req.language, raw_values=req.values)
 
     # SERVER-CONTROLLED: Unlimited Owner/Partner users bypass credit consumption completely.
     # Regular users consume exactly 1 credit for new application generations; updating or

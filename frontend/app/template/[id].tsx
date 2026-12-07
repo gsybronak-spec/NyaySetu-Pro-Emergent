@@ -31,6 +31,15 @@ import {
   isOtherCourtSelected,
   resolveCustomCourtLabel,
 } from "@/src/utils/customCourt";
+import {
+  applyCaseTypeDocValues,
+  getCustomCaseTypeFieldMeta,
+  getCustomCaseTypeValidationMessage,
+  getMissingCustomCaseTypeField,
+  isOtherCaseTypeSelected,
+  normalizeRestoredCaseTypeValues,
+  sanitizeCaseTypeFormValuesForSave,
+} from "@/src/utils/customCaseType";
 import { openSavedDocument, saveDocumentDetailed, shareDocumentFile } from "@/src/utils/download";
 import { useTheme } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
@@ -235,6 +244,7 @@ export default function TemplateApplication() {
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [pdfBase64, setPdfBase64] = useState<string>("");
   const [previewLoading, setPreviewLoading] = useState<boolean>(false);
+  const [customCaseTypeError, setCustomCaseTypeError] = useState<string | undefined>(undefined);
 
   const valuesRef = useRef(values);
   valuesRef.current = values;
@@ -377,6 +387,9 @@ export default function TemplateApplication() {
           initialValues["court_source"] = "catalog";
         }
         if (cs.case_type_id) initialValues["case_type"] = cs.case_type_id;
+        if (cs.case_type_id === "other" && cs.case_type_custom) {
+          initialValues["case_type_custom"] = cs.case_type_custom;
+        }
         const ps = cs.police_station_label || cs.police_station || cs.police_station_custom || (cs.custom_fields && cs.custom_fields["police_station"]);
         if (ps) initialValues["police_station"] = ps;
         const fir = cs.fir_number || (cs.custom_fields && cs.custom_fields["fir_number"]);
@@ -520,12 +533,12 @@ export default function TemplateApplication() {
       }
 
       setValues((prev) => {
-        const merged = {
+        const merged = normalizeRestoredCaseTypeValues({
           ...initialValues,
           ...(savedAppValues || {}),
           ...(draftValues || {}),
           ...prev,
-        };
+        });
         const { nextValues, isManual } = initVakalatnamaSigningState(merged, isVakTpl);
         partySignManualRef.current = isManual;
         return nextValues;
@@ -576,7 +589,12 @@ export default function TemplateApplication() {
     draftTimer.current = setTimeout(async () => {
       setAutosaveStatus("saving");
       try {
-        await api.saveDraft({ template_id: templateId, case_id: caseId, language, values });
+        await api.saveDraft({
+          template_id: templateId,
+          case_id: caseId,
+          language,
+          values: sanitizeCaseTypeFormValuesForSave(values),
+        });
         setAutosaveStatus("saved");
         setLastSavedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
       } catch {
@@ -676,6 +694,9 @@ export default function TemplateApplication() {
   const handleLanguageChange = (newLang: "en" | "gu") => {
     setLanguage(newLang);
     languageRef.current = newLang;
+    if (customCaseTypeError) {
+      setCustomCaseTypeError(getCustomCaseTypeValidationMessage(newLang));
+    }
     const effectiveId = resolveTemplateId(templateId, newLang) || templateId;
     const baseId = templateId.replace(/_(gu|en)$/, "");
     api.template(effectiveId, true)
@@ -769,6 +790,7 @@ export default function TemplateApplication() {
     if (out["party_role"] && !out["party_1_role"]) out["party_1_role"] = out["party_role"];
     if (out["party_2_role"] && !out["opposite_party_role"]) out["opposite_party_role"] = out["party_2_role"];
     if (out["opposite_party_role"] && !out["party_2_role"]) out["party_2_role"] = out["opposite_party_role"];
+    applyCaseTypeDocValues(out, v);
 
     // Derived place & taluka_place:
     // If taluka exists: `${taluka}, ${district}`
@@ -1011,7 +1033,7 @@ export default function TemplateApplication() {
       court: resolvedCourt,
       district: caseData.district_label || caseData.district_id,
       taluka: caseData.taluka_label,
-      case_type: caseData.case_type_label,
+      case_type: caseData.case_type_id === "other" ? (caseData.case_type_custom || caseData.case_type_label) : caseData.case_type_label,
       party_role: pRoleLabel,
       opposite_party_role: oppRoleLabel,
       advocate_name: values.advocate_name || formatAdvocateName(language === "gu" ? userProfile?.advocate_name_gu : userProfile?.advocate_name_en, language),
@@ -1130,7 +1152,11 @@ export default function TemplateApplication() {
         const missingCustomCourt = getMissingCustomCourtField(values, language);
         if (missingCustomCourt) missing.push(missingCustomCourt);
       }
-      if (!values.case_type) missing.push("case_type");
+      if (!values.case_type) {
+        missing.push("case_type");
+      } else if (getMissingCustomCaseTypeField(values)) {
+        missing.push("case_type_custom");
+      }
       if (!values.case_number && !templateId.startsWith("jamin_bond")) missing.push("case_number");
       if (!values.party_name && !values.party_1_name) missing.push("party_name");
       if (!values.opposite_party && !values.party_2_name) missing.push("opposite_party");
@@ -1182,6 +1208,12 @@ export default function TemplateApplication() {
     if (templateId === "certified_copy_application" && isOtherVal(values.copy_request_purpose) && !(values.other_copy_request_purpose || values.copy_request_purpose_custom)?.trim()) {
       return showMissing("કૃપા કરીને અન્ય કારણ દાખલ કરો.", "Please enter the custom reason for copy request.");
     }
+    if (!caseId && getMissingCustomCaseTypeField(values)) {
+      const msg = getCustomCaseTypeValidationMessage(language);
+      setCustomCaseTypeError(msg);
+      return showMissing(msg, msg);
+    }
+    setCustomCaseTypeError(undefined);
     return true;
   };
 
@@ -1240,7 +1272,7 @@ export default function TemplateApplication() {
         case_id: caseId,
         language,
         values: toDocValues(submitValues),
-        form_values: values,
+        form_values: sanitizeCaseTypeFormValuesForSave(values),
         filename: getCleanBaseFilename(),
       });
       Alert.alert(
@@ -1271,7 +1303,7 @@ export default function TemplateApplication() {
   const fetchPreviewPdf = useCallback(async (customValues?: Record<string, any>, customLang?: "en" | "gu") => {
     const activeValues = customValues || valuesRef.current;
     const activeLang = customLang || languageRef.current;
-    if (missingRequired.length > 0) return;
+    if (missingRequired.length > 0 || (!caseId && getMissingCustomCaseTypeField(activeValues))) return;
     setPreviewLoading(true);
     try {
       const res = await api.previewApp({
@@ -1338,7 +1370,7 @@ export default function TemplateApplication() {
         case_id: caseId,
         language,
         values: toDocValues(submitValues),
-        form_values: values,
+        form_values: sanitizeCaseTypeFormValuesForSave(values),
         format,
         filename: `${getCleanBaseFilename()}.${format}`,
       });
@@ -1488,6 +1520,25 @@ export default function TemplateApplication() {
       )}
     </View>
   );
+
+  const renderCustomCaseTypeField = () => {
+    const { label, placeholder } = getCustomCaseTypeFieldMeta(language);
+    return (
+      <Field
+        testID="field-case_type_custom"
+        label={label}
+        placeholder={placeholder}
+        value={values.case_type_custom || ""}
+        error={customCaseTypeError}
+        onChangeText={(txt) => {
+          if (customCaseTypeError && txt.trim()) {
+            setCustomCaseTypeError(undefined);
+          }
+          update("case_type_custom", txt);
+        }}
+      />
+    );
+  };
 
   const renderFieldInput = (f: any) => {
     if (f.key === "other_copy_request_purpose" || f.key === "other_adjournment_reason" || (templateId === "ulat_tapas_no_haq_kholvani_arji" && (f.key === "custom_reason" || f.key === "reopen_reason_other"))) return null;
@@ -2134,15 +2185,27 @@ export default function TemplateApplication() {
                   );
                 })()}
 
-                <Dropdown
-                  testID="field-case_type"
-                  searchable
-                  label={(language === "gu" ? "કેસનો પ્રકાર" : "Case Type") + " *"}
-                  placeholder={language === "gu" ? "કેસનો પ્રકાર પસંદ કરો" : "Select case type"}
-                  value={values.case_type || null}
-                  options={caseTypeOptions}
-                  onChange={(v) => update("case_type", v)}
-                />
+                {(() => {
+                  const isOtherCaseType = isOtherCaseTypeSelected(values);
+                  return (
+                    <View>
+                      <Dropdown
+                        testID="field-case_type"
+                        searchable
+                        label={(language === "gu" ? "કેસનો પ્રકાર" : "Case Type") + " *"}
+                        placeholder={language === "gu" ? "કેસનો પ્રકાર પસંદ કરો" : "Select case type"}
+                        value={isOtherCaseType ? "other" : (values.case_type || null)}
+                        options={caseTypeOptions}
+                        onChange={(v) => {
+                          update("case_type", v);
+                          update("case_type_id", v);
+                          setCustomCaseTypeError(undefined);
+                        }}
+                      />
+                      {isOtherCaseType && renderCustomCaseTypeField()}
+                    </View>
+                  );
+                })()}
 
                 <Field
                   testID="field-case_number"

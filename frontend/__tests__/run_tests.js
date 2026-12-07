@@ -44,12 +44,14 @@ const { runFinalUIFixesTests } = require("./test_final_ui_fixes.test.ts");
 const { runAppLanguageToggleTests } = require("./test_app_language_toggle.test.ts");
 const { runVakalatnamaPartySigningTests } = require("./test_vakalatnama_party_signing.test.ts");
 const { runCustomCourtLanguageTests } = require("./test_custom_court_language.test.ts");
+const { runCustomCaseTypeTests } = require("./test_custom_case_type.test.ts");
 (async () => {
   await runDraftBulkDeleteTests();
   await runFinalUIFixesTests();
   await runAppLanguageToggleTests();
   runVakalatnamaPartySigningTests();
   runCustomCourtLanguageTests();
+  runCustomCaseTypeTests();
   require("./verify_browser_behavior.js");
 })().catch((err) => {
   console.error("Test runner failed:", err);
