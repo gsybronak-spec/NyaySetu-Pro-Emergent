@@ -45,6 +45,7 @@ const { runAppLanguageToggleTests } = require("./test_app_language_toggle.test.t
 const { runVakalatnamaPartySigningTests } = require("./test_vakalatnama_party_signing.test.ts");
 const { runCustomCourtLanguageTests } = require("./test_custom_court_language.test.ts");
 const { runCustomCaseTypeTests } = require("./test_custom_case_type.test.ts");
+const { runEnglishCourtUppercaseTests } = require("./test_english_court_uppercase.test.ts");
 (async () => {
   await runDraftBulkDeleteTests();
   await runFinalUIFixesTests();
@@ -52,6 +53,7 @@ const { runCustomCaseTypeTests } = require("./test_custom_case_type.test.ts");
   runVakalatnamaPartySigningTests();
   runCustomCourtLanguageTests();
   runCustomCaseTypeTests();
+  runEnglishCourtUppercaseTests();
   require("./verify_browser_behavior.js");
 })().catch((err) => {
   console.error("Test runner failed:", err);

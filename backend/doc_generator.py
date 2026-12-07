@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 import base64
 from pathlib import Path
+from typing import Optional
 from xml.sax.saxutils import escape
 
 from reportlab.lib.pagesizes import A4, LEGAL
@@ -454,9 +455,61 @@ def normalize_legal_text(content: str) -> str:
     return "\n".join(cleaned)
 
 
+def _is_place_or_mukam_line(line: str) -> bool:
+    """Return True for place/taluka/mukam location lines that must keep their casing."""
+    s = (line or "").strip()
+    if not s:
+        return False
+    return bool(re.match(
+        r"^(?:place\b\s*[:\-]|at\b(?:\s*[:\.\-]|\s+|$)|મુકામ\b|મુ\.?\s*[:\-]|તા\.|જી\.|જિ\.)",
+        s,
+        re.IGNORECASE,
+    ))
+
+
+def _is_court_header_start(line: str) -> bool:
+    """Return True if a line opens a Gujarati or English main court heading."""
+    s = (line or "").strip()
+    if not s:
+        return False
+    upper = s.upper()
+    return (
+        upper.startswith("IN THE COURT OF")
+        or upper.startswith("BEFORE THE COURT OF")
+        or upper.startswith("BEFORE THE HON'BLE")
+        or upper.startswith("IN THE HON'BLE")
+        or s.startswith("માનનીય ન્યાયાલય")
+        or s.startswith("માનનીય અદાલત")
+        or s.startswith("મહેરબાન")
+        or "સાહેબશ્રીની કોર્ટમાં" in s
+    )
+
+
+def format_english_court_heading(text: str, language: Optional[str] = None) -> str:
+    """Uppercase English court heading at render time while leaving Gujarati and place lines untouched."""
+    if not text:
+        return text
+    if (language or "").strip().lower() == "gu":
+        return text
+    if re.search(r"[\u0A80-\u0AFF]", text):
+        return text
+    if _is_place_or_mukam_line(text):
+        return text
+    return text.upper()
+
+
+def _block_display_text(b: dict, language: Optional[str] = None) -> str:
+    """Return block text with English court_header uppercasing enforced defensively."""
+    text = b.get("text") or ""
+    if text and b.get("section") == "court_header":
+        return format_english_court_heading(text, language=language)
+    return text
+
+
 def build_blocks(content: str, title_en: str = "", title_gu: str = "",
-                  align_rules: list = None,
-                  format_version: str = NYAYSETU_LEGAL_FORMAT_V1) -> list:
+                 align_rules: list = None,
+                 format_version: str = NYAYSETU_LEGAL_FORMAT_V1,
+                 language: Optional[str] = None) -> list:
     """Deterministically classify legal document content into structured blocks.
 
     Follows the single source of truth: NYAYSETU_LEGAL_FORMAT_V1:
@@ -496,15 +549,7 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
     vs_idx = -1
     title_idx = -1
     for non_idx, (raw_idx, line) in enumerate(nonempty_lines):
-        if non_idx == 0 and (
-            line.startswith("IN THE COURT OF")
-            or line.startswith("BEFORE THE HON'BLE")
-            or line.startswith("IN THE HON'BLE")
-            or line.startswith("માનનીય ન્યાયાલય")
-            or line.startswith("માનનીય અદાલત")
-            or line.startswith("મહેરબાન")
-            or "સાહેબશ્રીની કોર્ટમાં" in line
-        ):
+        if non_idx == 0 and _is_court_header_start(line):
             court_idx_0 = True
         if line.lower() in _VERSUS_MARKERS or line in _VERSUS_MARKERS:
             vs_idx = non_idx
@@ -541,6 +586,8 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
     table_row_meta = []
     table_meta = {}
     in_signature_block = False
+    in_court_continuation = False
+    court_cont_start_idx = -1
 
     for raw in raw_lines:
         line = raw.strip()
@@ -646,26 +693,43 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
         curr_non_idx = nonempty
         nonempty += 1
 
-        # 1. Court Heading (only near document start)
-        is_court = (
-            (curr_non_idx == 0 and (
-                line.startswith("IN THE COURT OF")
-                or line.startswith("BEFORE THE HON'BLE")
-                or line.startswith("IN THE HON'BLE")
-                or line.startswith("માનનીય ન્યાયાલય")
-                or line.startswith("માનનીય અદાલત")
-                or line.startswith("મહેરબાન")
-                or "સાહેબશ્રીની કોર્ટમાં" in line
-            ))
-            or (curr_non_idx == 1 and court_idx_0 and len(line) < 60 and not line.lower().startswith("versus") and "no." not in line.lower() and "નં." not in line and not line.startswith("મુકામ") and not line.startswith("At") and not line.startswith("AT"))
-            or (curr_non_idx <= 2 and (
-                line.startswith("IN THE COURT OF")
-                or line.startswith("BEFORE THE HON'BLE")
-                or line.startswith("માનનીય ન્યાયાલય")
-                or line.startswith("માનનીય અદાલત")
-                or line.startswith("મહેરબાન")
-            ))
+        # 1. Court Heading (at document start or in early header block e.g. after Vakalatnama advocate block)
+        in_early_court_zone = (
+            curr_non_idx <= 2
+            or (
+                curr_non_idx <= 12
+                and (vs_idx == -1 or curr_non_idx < vs_idx)
+                and not in_signature_block
+                and not re.match(r"^(?:\d+|[૧-૯૦]+)[\.\)]\s", line)
+                and not any(w in line.lower() for w in ("submits", "stated", "prayed", "appoint", "authorize"))
+            )
         )
+        is_court = False
+        if in_early_court_zone and _is_court_header_start(line):
+            is_court = True
+            in_court_continuation = True
+            court_cont_start_idx = curr_non_idx
+        elif (
+            in_court_continuation
+            and court_cont_start_idx >= 0
+            and 1 <= (curr_non_idx - court_cont_start_idx) <= 3
+            and len(line) < 120
+            and not explicit_align
+            and "|" not in line
+            and not (title_idx != -1 and curr_non_idx >= title_idx)
+            and not _is_place_or_mukam_line(line)
+            and not line.lower().startswith("versus")
+            and line.lower() not in _VERSUS_MARKERS
+            and (("no." not in line.lower() and "નં." not in line) or "court no." in line.lower())
+            and not re.search(r"/\s*\d{2,4}\b", line)
+            and not re.search(r"\b(?:exh|exhibit|fir|cr\.?\s*no)\b", line, re.I)
+            and not line.lower().startswith(("applicant", "plaintiff", "complainant", "petitioner", "accused", "defendant", "opponent", "respondent", "between"))
+            and not re.match(r"^(?:\d+|[૧-૯૦]+)[\.\)]\s", line)
+        ):
+            is_court = True
+        else:
+            in_court_continuation = False
+            court_cont_start_idx = -1
 
         # 2. Versus / વિરુદ્ધ
         is_versus = line.lower() in _VERSUS_MARKERS or line in _VERSUS_MARKERS
@@ -836,6 +900,9 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
 
         if explicit_align:
             align = explicit_align
+
+        if section == "court_header":
+            line = format_english_court_heading(line, language=language)
 
         blocks.append({"text": line, "align": align, "bold": bold, "indent": indent, "section": section, "underline": underline})
 
@@ -1036,11 +1103,12 @@ def generate_pdf_playwright(blocks: list, language: str = "en", settings: dict =
     para_space = s.get("paragraph_spacing", 6)
 
     for b in blocks:
-        if not b["text"]:
+        blk_text = _block_display_text(b, language=language)
+        if not blk_text:
             body_html_parts.append('<div class="empty"></div>')
             continue
         safe = (
-            b["text"]
+            blk_text
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
@@ -1292,11 +1360,12 @@ def _generate_pdf_reportlab_inner(blocks: list, language: str = "en", settings: 
                 t.setStyle(RLTableStyle(t_style))
                 story.append(t)
             continue
+        blk_text = _block_display_text(b, language=language)
         if language == "gu":
-            safe = _apply_latin_fallback_markup(b["text"], latin_font=latin_fallback_bold if b["bold"] else latin_fallback_normal)
+            safe = _apply_latin_fallback_markup(blk_text, latin_font=latin_fallback_bold if b["bold"] else latin_fallback_normal)
             safe = re.sub(r"\((?:એક્ઝામ્પશન|એક્ઝામ્પ્શન)\s+રીપોર્ટ\)", lambda m: m.group(0).replace(" ", "&nbsp;"), safe)
         else:
-            safe = b["text"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            safe = blk_text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         if b.get("section") == "title" or b.get("underline"):
             safe = f"<u>{safe}</u>"
         if language != "gu" and "heading_size_en" in s:
@@ -1751,7 +1820,7 @@ def _generate_pdf_hb_inner(blocks: list, language: str = "en", settings: dict = 
             shaped.append({"type": "table", "rows": table_shaped, "num_cols": num_cols, "col_widths": col_widths})
             continue
 
-        text = (b.get("text") or "").strip()
+        text = _block_display_text(b, language=language).strip()
         if not text:
             shaped.append([])
             continue
@@ -2240,7 +2309,13 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
         clean_ln = clean_labels(ln)
         if "વકીલાતનામું" in clean_ln or "VAKALATNAMA" in clean_ln.upper():
             continue
-        if "સાહેબશ્રીની કોર્ટમાં" in clean_ln or "IN THE COURT OF" in clean_ln.upper() or clean_ln.startswith("મહેરબાન"):
+        if (
+            "સાહેબશ્રીની કોર્ટમાં" in clean_ln
+            or "IN THE COURT OF" in clean_ln.upper()
+            or "BEFORE THE COURT OF" in clean_ln.upper()
+            or "BEFORE THE HON'BLE" in clean_ln.upper()
+            or clean_ln.startswith("મહેરબાન")
+        ):
             court_lines.append(clean_ln)
         elif court_lines and not case_line and not applicant_line and not any(k in clean_ln for k in ("નં.", "No.", "વિરુદ્ધ", "Versus", "VERSUS")):
             court_lines.append(clean_ln)
@@ -2261,6 +2336,9 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
         pl = ctx.get("place") or ctx.get("taluka_place") or ""
         if pl:
             court_lines.append(f"મુકામ :- {pl}" if language == "gu" else f"AT: {pl}")
+
+    if language != "gu":
+        court_lines = [format_english_court_heading(cln, language=language) for cln in court_lines]
 
     if not case_line and (ctx.get("case_type") or ctx.get("case_number")):
         ct = ctx.get("case_type") or ("કેસ" if language == "gu" else "Case")
@@ -3233,7 +3311,7 @@ def generate_odt(blocks: list, language: str = "en", settings: dict = None) -> s
             body_parts.append(''.join(table_xml))
             continue
             
-        text = b.get("text", "") or ""
+        text = _block_display_text(b, language=language) or ""
         if not text and b.get("section") == "spacer":
             body_parts.append('<text:p text:style-name="P_empty"/>')
             continue
@@ -3402,7 +3480,7 @@ def generate_docx(blocks: list, language: str = "en", settings: dict = None) -> 
             raw_ls = max(16.0, round(body_sz * 1.4, 1))
         p.paragraph_format.line_spacing = Pt(max(raw_ls, 16.0))
 
-        run = p.add_run(b["text"])
+        run = p.add_run(_block_display_text(b, language=language))
         run.font.name = font_name
         if b.get("section") == "title" or b.get("underline"):
             run.font.underline = True

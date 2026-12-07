@@ -8224,7 +8224,8 @@ async def preview_application(req: GenerateReq, user=Depends(get_user)):
     tpl = t["content_gu"] if req.language == "gu" else t["content_en"]
     rendered = render_template(tpl, ctx)
     blocks = build_blocks(rendered, t["name_en"], t["name_gu"],
-                          (t.get("settings") or {}).get("block_align"))
+                          (t.get("settings") or {}).get("block_align"),
+                          language=req.language)
 
     tpl_settings = dict(t.get("settings") or {})
     if req.language == "en":
@@ -8316,7 +8317,8 @@ async def download_application(req: DownloadReq, user=Depends(get_user)):
         tpl = t["content_gu"] if req.language == "gu" else t["content_en"]
         rendered = render_template(tpl, ctx)
         blocks = build_blocks(rendered, t["name_en"], t["name_gu"],
-                              (t.get("settings") or {}).get("block_align"))
+                              (t.get("settings") or {}).get("block_align"),
+                              language=req.language)
 
         tpl_settings = dict(t.get("settings") or {})
         if req.language == "en":
@@ -13184,11 +13186,13 @@ async def admin_preview_template(template_id: str, req: Optional[AdminPreviewReq
 
     rendered_en = render_template(content_en, sample_values)
     blocks_en = build_blocks(rendered_en, name_en, name_gu,
-                             (t.get("settings") or {}).get("block_align"))
+                             (t.get("settings") or {}).get("block_align"),
+                             language="en")
 
     rendered_gu = render_template(content_gu, sample_values)
     blocks_gu = build_blocks(rendered_gu, name_en, name_gu,
-                             (t.get("settings") or {}).get("block_align"))
+                             (t.get("settings") or {}).get("block_align"),
+                             language="gu")
 
     validation = _validate_placeholders(content_en, content_gu, fields)
     return {

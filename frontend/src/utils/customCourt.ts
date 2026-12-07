@@ -29,3 +29,25 @@ export function resolveCustomCourtLabel(
   }
   return en || gu;
 }
+
+const PLACE_OR_MUKAM_RE =
+  /^(?:place\b\s*[:\-]|at\b(?:\s*[:.\-]|\s+|$)|મુકામ\b|મુ\.?\s*[:\-]|તા\.|જી\.|જિ\.)/i;
+const GUJARATI_SCRIPT_RE = /[\u0A80-\u0AFF]/;
+
+export function formatCourtHeadingForDisplay(
+  text: string | null | undefined,
+  language?: string | null
+): string {
+  const raw = String(text ?? "");
+  if (!raw) return "";
+  if (String(language ?? "").trim().toLowerCase() === "gu") {
+    return raw;
+  }
+  if (GUJARATI_SCRIPT_RE.test(raw)) {
+    return raw;
+  }
+  if (PLACE_OR_MUKAM_RE.test(raw.trim())) {
+    return raw;
+  }
+  return raw.toUpperCase();
+}

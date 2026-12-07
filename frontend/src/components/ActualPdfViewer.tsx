@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { PdfPreviewPage, renderPdfPagesToImages } from "@/src/utils/download";
 import { Radius, Spacing } from "@/src/theme/tokens";
+import { formatCourtHeadingForDisplay } from "@/src/utils/customCourt";
 
 interface ActualPdfViewerProps {
   base64: string;
@@ -88,9 +89,10 @@ function getPdfJs(): Promise<any> {
 
 export const BlocksPaperPreview: React.FC<{
   blocks: any[];
+  language?: "gu" | "en" | string;
   isDesktop?: boolean;
   borderColor?: string;
-}> = ({ blocks, isDesktop = false, borderColor = "#E5E7EB" }) => {
+}> = ({ blocks, language, isDesktop = false, borderColor = "#E5E7EB" }) => {
   if (!Array.isArray(blocks) || blocks.length === 0) {
     return null;
   }
@@ -201,7 +203,11 @@ export const BlocksPaperPreview: React.FC<{
               },
             ]}
           >
-            {b.text || " "}
+            {b.text
+              ? b.section === "court_header"
+                ? formatCourtHeadingForDisplay(b.text, language)
+                : b.text
+              : " "}
           </Text>
         );
       })}
@@ -447,7 +453,7 @@ export const ActualPdfViewer: React.FC<ActualPdfViewerProps> = ({
       )}
 
       {Platform.OS !== "web" && (!nativePages || nativePages.length === 0) && hasBlocks && (
-        <BlocksPaperPreview blocks={blocks} isDesktop={isDesktop} borderColor={borderColor} />
+        <BlocksPaperPreview blocks={blocks} language={language} isDesktop={isDesktop} borderColor={borderColor} />
       )}
 
       {Platform.OS !== "web" && (!nativePages || nativePages.length === 0) && !hasBlocks && !loading && !rendering && (

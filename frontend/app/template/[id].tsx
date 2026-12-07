@@ -2434,6 +2434,7 @@ export default function TemplateApplication() {
               ) : (
                 <BlocksPaperPreview
                   blocks={blocks}
+                  language={language}
                   isDesktop={isDesktop}
                   borderColor={colors.border}
                 />
