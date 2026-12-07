@@ -27,6 +27,7 @@ import {
   resolveVakalatnamaPartySide,
 } from "@/src/utils/vakalatnama";
 import {
+  applyCourtDocValues,
   getMissingCustomCourtField,
   isOtherCourtSelected,
   resolveCustomCourtLabel,
@@ -253,12 +254,16 @@ export default function TemplateApplication() {
   languageRef.current = language;
   const debounceTimerRef = useRef<any>(null);
   const fetchPreviewPdfRef = useRef<any>(null);
+  const toDocValuesRef = useRef<any>(null);
+  const lastPreviewKeyRef = useRef<string | null>(null);
   const partySignManualRef = useRef<boolean>(false);
 
   // Catalog datasets for No-Case mode
   const [districts, setDistricts] = useState<any[]>(() => catalogCache.peekDistricts());
   const [talukas, setTalukas] = useState<any[]>([]);
   const [courts, setCourts] = useState<any[]>([]);
+  const courtsRef = useRef(courts);
+  courtsRef.current = courts;
   const [caseTypes, setCaseTypes] = useState<any[]>(() => catalogCache.peekCaseTypes());
   const [walletBalance, setWalletBalance] = useState<number>(() => user?.wallet_balance ?? 0);
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
@@ -708,6 +713,7 @@ export default function TemplateApplication() {
       })
       .catch(() => {});
 
+    let nextValuesForPreview: Record<string, any> | undefined;
     if (userProfile) {
       const currentAdv = values.advocate_name;
       const oldDefault = formatAdvocateName(
@@ -720,15 +726,16 @@ export default function TemplateApplication() {
           newLang
         );
         update("advocate_name", newDefault);
+        nextValuesForPreview = { ...valuesRef.current, advocate_name: newDefault };
       }
     }
 
     if ((step === "preview" || pdfBase64) && fetchPreviewPdfRef.current) {
-      fetchPreviewPdfRef.current(undefined, newLang);
+      fetchPreviewPdfRef.current(nextValuesForPreview, newLang);
     }
   };
 
-  const toDocValues = (v: Record<string, any>) => {
+  const toDocValues = (v: Record<string, any>, activeLang: "en" | "gu" = language) => {
     const out: Record<string, any> = {};
     for (const [k, val] of Object.entries(v)) {
       out[k] = isISODate(val) ? formatDateDisplay(val) : val;
@@ -758,31 +765,7 @@ export default function TemplateApplication() {
     }
 
     // Bidirectional sync and localized resolution for court and court_name
-    const isCustomCourt = isOtherCourtSelected(out) || isOtherCourtSelected(values);
-    if (isCustomCourt) {
-      const customCourt = resolveCustomCourtLabel(values, language);
-      out["court_source"] = "custom";
-      out["court_id"] = null;
-      out["custom_court_name_gu"] = values.custom_court_name_gu;
-      out["custom_court_name_en"] = values.custom_court_name_en;
-      out["court"] = customCourt;
-      out["court_name"] = customCourt;
-    } else {
-      const rawCourt = out["court"] || out["court_name"];
-      if (rawCourt) {
-        const cMatch = Array.isArray(courts) ? courts.find((c: any) => c.id === rawCourt || c.en === rawCourt || c.gu === rawCourt) : null;
-        if (cMatch) {
-          const localizedCourt = language === "gu" ? cMatch.gu : cMatch.en;
-          out["court"] = localizedCourt;
-          out["court_name"] = localizedCourt;
-          out["court_id"] = cMatch.id;
-          out["court_source"] = "catalog";
-        } else {
-          out["court"] = rawCourt;
-          out["court_name"] = rawCourt;
-        }
-      }
-    }
+    applyCourtDocValues(out, v, activeLang, courtsRef.current);
     if (out["party_1_name"] && !out["party_name"]) out["party_name"] = out["party_1_name"];
     if (out["party_name"] && !out["party_1_name"]) out["party_1_name"] = out["party_name"];
     if (out["party_2_name"] && !out["opposite_party"]) out["opposite_party"] = out["party_2_name"];
@@ -817,7 +800,7 @@ export default function TemplateApplication() {
       out["place"] = rawTal ? `${rawTal}, ${rawDist}` : (rawDist || "");
       if (out["advocate_for"]) {
         out["advocate_for_role"] = out["advocate_for"];
-        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], language, templateId);
+        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], activeLang, templateId);
       }
       if (out["closed_party"]) {
         out["closed_party_role"] = out["closed_party"];
@@ -828,7 +811,7 @@ export default function TemplateApplication() {
       out["place"] = rawTal ? `${rawTal}, ${rawDist}` : (rawDist || "");
       if (out["advocate_for"]) {
         out["advocate_for_role"] = out["advocate_for"];
-        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], language, templateId);
+        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], activeLang, templateId);
       }
       const curReason = out["reason"] || out["reopen_reason"];
       const customReason = (out["custom_reason"] || out["reopen_reason_other"] || "").trim();
@@ -847,7 +830,7 @@ export default function TemplateApplication() {
       out["place"] = rawTal ? `${rawTal}, ${rawDist}` : (rawDist || "");
       if (out["advocate_for"]) {
         out["advocate_for_role"] = out["advocate_for"];
-        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], language, templateId);
+        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], activeLang, templateId);
       }
     }
 
@@ -855,13 +838,13 @@ export default function TemplateApplication() {
       out["place"] = rawTal ? `${rawTal}, ${rawDist}` : (rawDist || "");
       if (out["advocate_for"]) {
         out["advocate_for_role"] = out["advocate_for"];
-        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], language, templateId);
+        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], activeLang, templateId);
       }
       if (!out["process_type"]) {
-        out["process_type"] = language === "gu" ? "સમન્સ" : "Summons";
+        out["process_type"] = activeLang === "gu" ? "સમન્સ" : "Summons";
       }
       if (!out["process_person"]) {
-        out["process_person"] = language === "gu" ? "આરોપી" : "Accused";
+        out["process_person"] = activeLang === "gu" ? "આરોપી" : "Accused";
       }
     }
 
@@ -869,7 +852,7 @@ export default function TemplateApplication() {
       out["place"] = rawTal ? `${rawTal}, ${rawDist}` : (rawDist || "");
       if (out["advocate_for"]) {
         out["advocate_for_role"] = out["advocate_for"];
-        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], language, templateId);
+        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], activeLang, templateId);
       }
       const rawAank = String(out["aank_number"] || "").trim();
       if (!rawAank || rawAank === "0" || rawAank === "None" || rawAank === "null" || rawAank === "undefined") {
@@ -889,7 +872,7 @@ export default function TemplateApplication() {
       }
       if (out["advocate_for"]) {
         out["advocate_for_role"] = out["advocate_for"];
-        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], language, templateId);
+        out["advocate_name"] = getAdvocateDesignation(out["advocate_for"], activeLang, templateId);
       }
     }
 
@@ -927,7 +910,7 @@ export default function TemplateApplication() {
         delete out["fs_failure_reason_custom"];
         delete out["fs_failure_reason_other"];
       }
-      if (language === "gu") {
+      if (activeLang === "gu") {
         const rawAdvFor = out["advocate_for"];
         const effRole = rawAdvFor === "party_1" ? out["party_1_role"] : rawAdvFor === "party_2" ? out["party_2_role"] : rawAdvFor;
         if (effRole === "આરોપી" || effRole === "accused" || out["advocate_name"] === "આરોપી ના એડવોકેટ" || out["advocate_name"] === "આરોપીના એડવોકેટ") {
@@ -996,6 +979,7 @@ export default function TemplateApplication() {
 
     return out;
   };
+  toDocValuesRef.current = toDocValues;
 
   // Case-owned application fields read-only card
   const CASE_OWNED_LABELS: [string, string, string][] = [
@@ -1214,6 +1198,12 @@ export default function TemplateApplication() {
       setCustomCaseTypeError(msg);
       return showMissing(msg, msg);
     }
+    if (getMissingCustomCourtField(values, language)) {
+      return showMissing(
+        "કૃપા કરીને અન્ય કોર્ટનું નામ ગુજરાતીમાં દાખલ કરો.",
+        "Please enter the custom court name in English."
+      );
+    }
     setCustomCaseTypeError(undefined);
     return true;
   };
@@ -1249,7 +1239,14 @@ export default function TemplateApplication() {
     const submitValues = syncClearedSigningName();
     setBusy(true);
     try {
-      const res = await api.previewApp({ template_id: resolveTemplateId(templateId, language) || templateId, case_id: caseId, language, values: toDocValues(submitValues) });
+      const payload = {
+        template_id: resolveTemplateId(templateId, language) || templateId,
+        case_id: caseId,
+        language,
+        values: toDocValues(submitValues, language),
+      };
+      lastPreviewKeyRef.current = JSON.stringify(payload);
+      const res = await api.previewApp(payload);
       setPreview(res.content);
       setBlocks(res.blocks || []);
       if (res?.pdf_base64) {
@@ -1257,6 +1254,7 @@ export default function TemplateApplication() {
       }
       setStep("preview");
     } catch (e: any) {
+      lastPreviewKeyRef.current = null;
       Alert.alert("Error", e.message);
     } finally {
       setBusy(false);
@@ -1272,8 +1270,8 @@ export default function TemplateApplication() {
         template_id: resolveTemplateId(templateId, language) || templateId,
         case_id: caseId,
         language,
-        values: toDocValues(submitValues),
-        form_values: sanitizeCaseTypeFormValuesForSave(values),
+        values: toDocValues(submitValues, language),
+        form_values: sanitizeCaseTypeFormValuesForSave(submitValues),
         filename: getCleanBaseFilename(),
       });
       Alert.alert(
@@ -1304,15 +1302,26 @@ export default function TemplateApplication() {
   const fetchPreviewPdf = useCallback(async (customValues?: Record<string, any>, customLang?: "en" | "gu") => {
     const activeValues = customValues || valuesRef.current;
     const activeLang = customLang || languageRef.current;
-    if (missingRequired.length > 0 || (!caseId && getMissingCustomCaseTypeField(activeValues))) return;
+    if (
+      missingRequired.length > 0 ||
+      (!caseId && getMissingCustomCaseTypeField(activeValues)) ||
+      getMissingCustomCourtField(activeValues, activeLang)
+    ) {
+      return;
+    }
     setPreviewLoading(true);
     try {
-      const res = await api.previewApp({
+      const resolvedDocValues = toDocValuesRef.current
+        ? toDocValuesRef.current(activeValues, activeLang)
+        : toDocValues(activeValues, activeLang);
+      const payload = {
         template_id: resolveTemplateId(templateId, activeLang) || templateId,
         case_id: caseId,
         language: activeLang,
-        values: toDocValues(activeValues),
-      });
+        values: resolvedDocValues,
+      };
+      lastPreviewKeyRef.current = JSON.stringify(payload);
+      const res = await api.previewApp(payload);
       if (res?.pdf_base64) {
         setPdfBase64(res.pdf_base64);
       }
@@ -1335,6 +1344,17 @@ export default function TemplateApplication() {
     if (step !== "preview") return;
     if (missingRequired.length > 0) return;
 
+    const resolvedDocValues = toDocValuesRef.current
+      ? toDocValuesRef.current(values, language)
+      : toDocValues(values, language);
+    const nextKey = JSON.stringify({
+      template_id: resolveTemplateId(templateId, language) || templateId,
+      case_id: caseId,
+      language,
+      values: resolvedDocValues,
+    });
+    if (nextKey === lastPreviewKeyRef.current) return;
+
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
@@ -1347,7 +1367,7 @@ export default function TemplateApplication() {
         clearTimeout(debounceTimerRef.current);
       }
     };
-  }, [values, step]);
+  }, [values, language, step, templateId, caseId, missingRequired.length, fetchPreviewPdf]);
 
   const download = async (format: "pdf" | "docx" | "odt" | "png") => {
     if (!activeApplicationId && !isUnlimited && walletBalance <= 0) {
@@ -1370,8 +1390,8 @@ export default function TemplateApplication() {
         template_id: resolveTemplateId(templateId, language) || templateId,
         case_id: caseId,
         language,
-        values: toDocValues(submitValues),
-        form_values: sanitizeCaseTypeFormValuesForSave(values),
+        values: toDocValues(submitValues, language),
+        form_values: sanitizeCaseTypeFormValuesForSave(submitValues),
         format,
         filename: `${getCleanBaseFilename()}.${format}`,
       });
@@ -1500,6 +1520,24 @@ export default function TemplateApplication() {
     [caseTypes, language]
   );
 
+  const handleCourtSelect = (v: string, fieldKey?: string) => {
+    if (v === "other") {
+      if (fieldKey) update(fieldKey, "other");
+      update("court", "other");
+      update("court_name", "other");
+      update("court_id", null);
+      update("court_source", "custom");
+    } else {
+      if (fieldKey) update(fieldKey, v);
+      update("court", v);
+      update("court_name", v);
+      update("court_id", v);
+      update("court_source", "catalog");
+      update("custom_court_name_gu", "");
+      update("custom_court_name_en", "");
+    }
+  };
+
   const renderCustomCourtFields = () => (
     <View style={{ gap: Spacing.sm, marginTop: Spacing.xs, marginBottom: Spacing.md }}>
       {language === "gu" ? (
@@ -1596,21 +1634,7 @@ export default function TemplateApplication() {
               value={isOther ? "other" : (fvalue || values.court || values.court_name || null)}
               emptyMessage={language === "gu" ? "કોઈ કોર્ટ ઉપલબ્ધ નથી. કૃપા કરીને એડમિનિસ્ટ્રેટરનો સંપર્ક કરો." : "No courts available. Please contact administrator."}
               options={courtOptions}
-              onChange={(v) => {
-                if (v === "other") {
-                  update(f.key, "other");
-                  update("court", "other");
-                  update("court_name", "other");
-                  update("court_source", "custom");
-                } else {
-                  update(f.key, v);
-                  update("court", v);
-                  update("court_name", v);
-                  update("court_source", "catalog");
-                  update("custom_court_name_gu", "");
-                  update("custom_court_name_en", "");
-                }
-              }}
+              onChange={(v) => handleCourtSelect(v, f.key)}
             />
             {isOther && renderCustomCourtFields()}
           </View>
@@ -2167,19 +2191,7 @@ export default function TemplateApplication() {
                         value={isOther ? "other" : (values.court || values.court_name || null)}
                         emptyMessage={language === "gu" ? "કોઈ કોર્ટ ઉપલબ્ધ નથી. કૃપા કરીને એડમિનિસ્ટ્રેટરનો સંપર્ક કરો." : "No courts available. Please contact administrator."}
                         options={directCourtOptions}
-                        onChange={(v) => {
-                          if (v === "other") {
-                            update("court", "other");
-                            update("court_name", "other");
-                            update("court_source", "custom");
-                          } else {
-                            update("court", v);
-                            update("court_name", v);
-                            update("court_source", "catalog");
-                            update("custom_court_name_gu", "");
-                            update("custom_court_name_en", "");
-                          }
-                        }}
+                        onChange={(v) => handleCourtSelect(v)}
                       />
                       {isOther && renderCustomCourtFields()}
                     </View>

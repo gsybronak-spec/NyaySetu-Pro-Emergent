@@ -6750,6 +6750,19 @@ def _is_other_case_type_marker(val) -> bool:
     return s.lower() in _OTHER_CASE_TYPE_MARKERS or s == "અન્ય"
 
 
+def _resolve_custom_court_from_ctx(ctx: dict, language: str) -> Optional[str]:
+    is_custom = ctx.get("court_source") == "custom" or (
+        ctx.get("court_id") in (None, "", "other")
+        and any(str(ctx.get(k) or "").strip() for k in ("custom_court_name_gu", "custom_court_name_en", "court_custom"))
+    )
+    if not is_custom:
+        return None
+    gu = str(ctx.get("custom_court_name_gu") or "").strip()
+    en = str(ctx.get("custom_court_name_en") or "").strip()
+    legacy = str(ctx.get("court_custom") or "").strip()
+    return (gu or en or legacy) if language == "gu" else (en or gu or legacy)
+
+
 async def build_render_context(user: dict, case: Optional[dict], values: dict, language: str, template_id: Optional[str] = None) -> dict:
     ctx = dict(values or {})
     tpl_id = template_id or (values or {}).get("template_id") or ("certified_copy_application" if "number_of_copies" in (values or {}) else None)
@@ -6789,11 +6802,15 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
         ctx["taluka"] = localize_location(ctx["taluka"], language)
 
     # Synchronize and authoritatively resolve court and court_name from Admin Court Catalog
-    if ctx.get("court_source") == "custom" or (ctx.get("court_id") in (None, "", "other") and (ctx.get("custom_court_name_gu") or ctx.get("custom_court_name_en"))):
-        custom_court = (ctx.get("custom_court_name_gu") if language == "gu" else ctx.get("custom_court_name_en")) or ctx.get("custom_court_name_en") or ctx.get("custom_court_name_gu")
-        if custom_court:
-            ctx["court"] = custom_court
-            ctx["court_name"] = custom_court
+    custom_court_initial = _resolve_custom_court_from_ctx(ctx, language)
+    if custom_court_initial is not None:
+        if custom_court_initial:
+            ctx["court"] = custom_court_initial
+            ctx["court_name"] = custom_court_initial
+        else:
+            for ck in ("court", "court_name"):
+                if ctx.get(ck) == "other":
+                    ctx[ck] = ""
     else:
         initial_court_raw = ctx.get("court_name") or ctx.get("court")
         # For certified_copy_application, advocate can specify an independent application court.
@@ -6941,11 +6958,15 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
     # Ensure both court and court_name are authoritatively resolved and mirrored
     # Guarantees that no intermediate step or raw ID can leak into user-facing output
     court_final = ctx.get("court") or ctx.get("court_name") or ""
-    if ctx.get("court_source") == "custom" or (ctx.get("court_id") in (None, "", "other") and (ctx.get("custom_court_name_gu") or ctx.get("custom_court_name_en"))):
-        custom_court = (ctx.get("custom_court_name_gu") if language == "gu" else ctx.get("custom_court_name_en")) or ctx.get("custom_court_name_gu") or ctx.get("custom_court_name_en")
-        if custom_court:
-            ctx["court"] = custom_court
-            ctx["court_name"] = custom_court
+    custom_court_final = _resolve_custom_court_from_ctx(ctx, language)
+    if custom_court_final is not None:
+        if custom_court_final:
+            ctx["court"] = custom_court_final
+            ctx["court_name"] = custom_court_final
+        else:
+            for ck in ("court", "court_name"):
+                if ctx.get(ck) == "other":
+                    ctx[ck] = ""
     else:
         final_resolved_court = await resolve_court_label(
             court_final,
