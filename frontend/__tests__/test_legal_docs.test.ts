@@ -125,6 +125,10 @@ export function runLegalDocsTests() {
   assert.ok(legalScreen.includes("useResponsive"), "legal/[doc].tsx must support responsive desktop layout");
   assert.ok(legalScreen.includes("legal-lang-toggle"), "legal/[doc].tsx must expose EN/GU switcher");
   assert.ok(legalScreen.includes("mailto:"), "legal/[doc].tsx must use clickable mailto links");
+  assert.ok(
+    legalScreen.includes('maxWidth: "100%"') && legalScreen.includes("flexShrink: 1"),
+    "legal/[doc].tsx TOC pills and sections must constrain width to prevent mobile horizontal overflow"
+  );
 
   const loginSrc = fs.readFileSync(path.join(FRONTEND, "app/(auth)/login.tsx"), "utf8");
   const signupSrc = fs.readFileSync(path.join(FRONTEND, "app/(auth)/signup.tsx"), "utf8");

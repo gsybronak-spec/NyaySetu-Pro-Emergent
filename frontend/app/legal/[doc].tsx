@@ -436,6 +436,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   scrollContent: {
+    width: "100%",
     padding: Spacing.lg,
     paddingBottom: 96,
     gap: Spacing.md,
@@ -548,6 +549,8 @@ const styles = StyleSheet.create({
     textDecorationLine: "underline",
   },
   tocCard: {
+    width: "100%",
+    minWidth: 0,
     borderRadius: Radius.md,
     borderWidth: 1,
     padding: Spacing.lg,
@@ -559,11 +562,15 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   tocGrid: {
+    width: "100%",
+    minWidth: 0,
     flexDirection: "row",
     flexWrap: "wrap",
     gap: Spacing.xs,
   },
   tocLinkPill: {
+    maxWidth: "100%",
+    flexShrink: 1,
     borderRadius: Radius.sm,
     borderWidth: 1,
     paddingHorizontal: Spacing.sm,
@@ -572,25 +579,33 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   tocLinkText: {
+    flexShrink: 1,
     fontSize: 12.5,
+    lineHeight: 18,
     fontWeight: "600",
   },
   sectionsWrap: {
+    width: "100%",
+    minWidth: 0,
     gap: Spacing.md,
   },
   sectionCard: {
+    width: "100%",
+    minWidth: 0,
     borderRadius: Radius.md,
     borderWidth: 1,
     padding: Spacing.xl,
     gap: Spacing.sm,
   },
   sectionH2: {
+    flexShrink: 1,
     fontSize: 17,
     lineHeight: 24,
     fontWeight: "700",
     marginBottom: 2,
   },
   bodyPara: {
+    flexShrink: 1,
     fontSize: 14.5,
     lineHeight: 23,
   },
@@ -611,6 +626,8 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   subsectionBox: {
+    width: "100%",
+    minWidth: 0,
     borderLeftWidth: 3,
     borderRadius: Radius.sm,
     padding: Spacing.md,
@@ -618,11 +635,13 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
   },
   subsectionH3: {
+    flexShrink: 1,
     fontSize: 15,
     lineHeight: 22,
     fontWeight: "700",
   },
   subPara: {
+    flexShrink: 1,
     fontSize: 14,
     lineHeight: 22,
   },
@@ -633,6 +652,8 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xs,
   },
   actionBtn: {
+    maxWidth: "100%",
+    flexShrink: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -643,6 +664,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   actionBtnText: {
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: "700",
   },
