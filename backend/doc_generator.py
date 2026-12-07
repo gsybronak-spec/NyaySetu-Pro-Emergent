@@ -785,7 +785,11 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
             )
         )
         if is_dash_line:
-            is_gujarati_doc = bool(re.search(r"[\u0a80-\u0aff]", content)) and not ("In the Court of" in content or "IN THE COURT OF" in content)
+            content_upper = content.upper()
+            is_gujarati_doc = bool(re.search(r"[\u0a80-\u0aff]", content)) and not (
+                "IN THE COURT OF" in content_upper
+                or "BEFORE THE COURT OF" in content_upper
+            )
             if is_gujarati_doc:
                 line = "----------"
             else:

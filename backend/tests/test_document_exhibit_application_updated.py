@@ -546,6 +546,152 @@ class TestDocumentExhibitApplicationUpdated(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(pdf_bytes_en.startswith(b"%PDF-"), "Generated English file is not a valid PDF")
         self.assertGreater(len(pdf_bytes_en), 500)
 
+    async def test_11_court_header_center_bold_and_first_para_justify_en_and_gu(self):
+        """Verify court header is centered/bold and 1st body para is justified (not right-aligned) in EN and GU."""
+        import pymupdf
+
+        settings = self.template["settings"]
+
+        en_values = {
+            "court_name": "Additional Senior Civil Judge",
+            "district": "Gandhinagar",
+            "case_type": "Special Civil Suit",
+            "case_number": "0007",
+            "party_1_role": "Plaintiff",
+            "party_1_name": "Aaa",
+            "party_2_role": "Defendant",
+            "party_2_name": "Dddd",
+            "advocate_for": "Plaintiff",
+            "document_index_from": 1,
+            "document_index_to": 7,
+            "date": "06-12-2026",
+        }
+        ctx_en = await server.build_render_context(
+            user=self.user,
+            case=None,
+            values=en_values,
+            language="en",
+            template_id="document_exhibit_application",
+        )
+        rendered_en = doc_generator.render_template(self.template["content_en"], ctx_en)
+        blocks_en = doc_generator.build_blocks(
+            rendered_en,
+            title_en=self.template["name_en"],
+            title_gu=self.template["name_gu"],
+            align_rules=settings.get("block_align"),
+        )
+
+        court_en = blocks_en[0]
+        self.assertEqual(court_en["section"], "court_header")
+        self.assertEqual(court_en["align"], "center")
+        self.assertTrue(court_en["bold"])
+        self.assertFalse(court_en["indent"])
+
+        para1_en = next(b for b in blocks_en if "In the above matter" in b["text"])
+        self.assertEqual(para1_en["align"], "justify")
+        self.assertFalse(para1_en["bold"])
+        self.assertTrue(para1_en["indent"])
+
+        sig_en = next(b for b in blocks_en if "Plaintiff's Advocate" in b["text"])
+        self.assertEqual(sig_en["align"], "right")
+        self.assertFalse(sig_en["indent"])
+
+        pdf_b64_en = doc_generator.generate_pdf(
+            blocks_en,
+            language="en",
+            settings=settings,
+            template_id="document_exhibit_application",
+            raw_content=rendered_en,
+            ctx=ctx_en,
+        )
+        pdf_bytes_en = base64.b64decode(pdf_b64_en)
+        with pymupdf.open(stream=pdf_bytes_en, filetype="pdf") as pdf_doc:
+            self.assertEqual(len(pdf_doc), 1)
+            lines = []
+            for block in pdf_doc[0].get_text("dict").get("blocks", []):
+                for line in block.get("lines", []):
+                    spans = line.get("spans", [])
+                    text = "".join(s.get("text", "") for s in spans).strip()
+                    if text:
+                        lines.append((text, line["bbox"], spans))
+
+        def _find_line(substr):
+            return next((item for item in lines if substr in item[0]), None)
+
+        court_line = _find_line("BEFORE THE COURT")
+        place_line = _find_line("Place: Gandhinagar")
+        para1_line = _find_line("In the above matter")
+        para2_line = _find_line("The above case is pending")
+        sig_line = _find_line("Plaintiff's Advocate")
+        for item in (court_line, place_line, para1_line, para2_line, sig_line):
+            self.assertIsNotNone(item)
+
+        # Court header spans must be bold and horizontally centered (matching centered Place line)
+        self.assertTrue(all("Bold" in s["font"] for s in court_line[2]))
+        court_cx = (court_line[1][0] + court_line[1][2]) / 2.0
+        place_cx = (place_line[1][0] + place_line[1][2]) / 2.0
+        self.assertLess(abs(court_cx - place_cx), 15.0)
+
+        # 1st body paragraph must share the indented left x0 of the 2nd body paragraph, not signature right alignment
+        self.assertLess(abs(para1_line[1][0] - para2_line[1][0]), 5.0)
+        self.assertGreater(sig_line[1][0], para1_line[1][0] + 150.0)
+
+        gu_values = {
+            "court_name": "એડિશનલ સિનિયર સિવિલ જજ",
+            "district": "ગાંધીનગર",
+            "case_type": "સ્પે. સિવિલ સૂટ",
+            "case_number": "૦૦૦૭",
+            "party_1_role": "વાદી",
+            "party_1_name": "અબક",
+            "party_2_role": "પ્રતિવાદી",
+            "party_2_name": "ડફગ",
+            "advocate_for": "વાદી",
+            "document_index_from": 1,
+            "document_index_to": 7,
+            "date": "06-12-2026",
+        }
+        ctx_gu = await server.build_render_context(
+            user=self.user,
+            case=None,
+            values=gu_values,
+            language="gu",
+            template_id="document_exhibit_application",
+        )
+        rendered_gu = doc_generator.render_template(self.template["content_gu"], ctx_gu)
+        blocks_gu = doc_generator.build_blocks(
+            rendered_gu,
+            title_en=self.template["name_en"],
+            title_gu=self.template["name_gu"],
+            align_rules=settings.get("block_align"),
+        )
+
+        court_gu = blocks_gu[0]
+        self.assertEqual(court_gu["section"], "court_header")
+        self.assertEqual(court_gu["align"], "center")
+        self.assertTrue(court_gu["bold"])
+        self.assertFalse(court_gu["indent"])
+
+        para1_gu = next(b for b in blocks_gu if "સદર કામમાં" in b["text"])
+        self.assertEqual(para1_gu["align"], "justify")
+        self.assertFalse(para1_gu["bold"])
+        self.assertTrue(para1_gu["indent"])
+
+        sig_gu = next(b for b in blocks_gu if "વાદી ના એડવોકેટ" in b["text"])
+        self.assertEqual(sig_gu["align"], "right")
+        self.assertFalse(sig_gu["indent"])
+
+        pdf_b64_gu = doc_generator.generate_pdf(
+            blocks_gu,
+            language="gu",
+            settings=settings,
+            template_id="document_exhibit_application",
+            raw_content=rendered_gu,
+            ctx=ctx_gu,
+        )
+        pdf_bytes_gu = base64.b64decode(pdf_b64_gu)
+        self.assertTrue(pdf_bytes_gu.startswith(b"%PDF-"))
+        self.assertGreater(len(pdf_bytes_gu), 500)
+
 
 if __name__ == "__main__":
     unittest.main()
