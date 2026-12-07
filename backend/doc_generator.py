@@ -2000,19 +2000,33 @@ def _render_advocate_header_block(c, advocate_lines, margin_l, max_width, y_star
     1. Advocate Name (18 pt Bold, Right-aligned)
     2. Qualification (14 pt Bold, in parentheses e.g. (BA LLB))
     3. Sanad / Enrollment Number (14 pt Bold e.g. G/522/2025)
-    4. Address (14 pt Bold, wrapping cleanly without character separation)
+    4. Address (14 pt Bold, wrapping cleanly without overlapping logo)
     5. Email ID (14 pt Bold, only when provided)
     6. Mobile Number (14 pt Bold, last line)
 
+    For standard/English layouts (`hb_draw_fn is None and language != "gu"`), uses
+    a dedicated two-column ReportLab `Table` + right-aligned `ParagraphStyle` (`TA_RIGHT`)
+    so every line shares the exact same right edge (`margin_l + max_width`) and long
+    emails/addresses wrap naturally inside the right column without overlapping the logo.
+
     When `hb_measure_fn`/`hb_draw_fn` are provided (Gujarati HarfBuzz mode),
-    all Gujarati text is shaped via HarfBuzz so conjuncts and matras render
-    identically to the body, while non-Gujarati lines (degrees, enrollment
-    numbers, emails, ASCII phone numbers) render cleanly in Latin Bold.
+    all Gujarati text is shaped via HarfBuzz with strict column wrapping and
+    synthetic-bold right-edge compensation.
     """
+    from reportlab.lib.enums import TA_RIGHT
+    from reportlab.platypus import Table as RLTable, TableStyle as RLTableStyle
+    from reportlab.platypus import Paragraph as RLParagraph, Spacer as RLSpacer
+
     adv_name_size = 18.0
     adv_detail_size = 14.0
-    adv_y = y_start
-    avail_hdr_w = max_width - img_size - 16.0  # Clear boundary from logo
+    gutter = 14.0
+    left_col_w = img_size + gutter
+    avail_hdr_w = max(80.0, max_width - left_col_w)
+
+    clean_lines = [re.sub(r"[ \t]+", " ", str(ln or "")).strip() for ln in (advocate_lines or [])]
+    clean_lines = [ln for ln in clean_lines if ln]
+    if not clean_lines:
+        return y_start
 
     registered = pdfmetrics.getRegisteredFontNames()
     if language == "gu":
@@ -2021,6 +2035,55 @@ def _render_advocate_header_block(c, advocate_lines, margin_l, max_width, y_star
     else:
         gu_font = "Times-Bold"
         latin_font = "Times-Bold"
+
+    # Dedicated ReportLab Table + TA_RIGHT Paragraph path for English / non-HarfBuzz mode
+    if hb_draw_fn is None and language != "gu":
+        style_name = ParagraphStyle(
+            "VakAdvHdrName",
+            fontName=latin_font,
+            fontSize=adv_name_size,
+            leading=21.5,
+            alignment=TA_RIGHT,
+            splitLongWords=1,
+            spaceBefore=0,
+            spaceAfter=1.5,
+        )
+        style_detail = ParagraphStyle(
+            "VakAdvHdrDetail",
+            fontName=latin_font,
+            fontSize=adv_detail_size,
+            leading=16.5,
+            alignment=TA_RIGHT,
+            splitLongWords=1,
+            spaceBefore=0,
+            spaceAfter=0.5,
+        )
+        right_flowables = []
+        for idx, aln in enumerate(clean_lines):
+            sz = adv_name_size if idx == 0 else adv_detail_size
+            st = style_name if idx == 0 else style_detail
+            html_aln = escape(aln)
+            if "@" in aln and pdfmetrics.stringWidth(aln, latin_font, sz) > avail_hdr_w:
+                html_aln = html_aln.replace("@", "@<br/>", 1)
+            right_flowables.append(RLParagraph(html_aln, st))
+        tbl = RLTable(
+            [[RLSpacer(left_col_w, 1), right_flowables]],
+            colWidths=[left_col_w, avail_hdr_w],
+        )
+        tbl.setStyle(RLTableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ]))
+        _, tbl_h = tbl.wrapOn(c, max_width, y_start)
+        y_top = y_start + 4.0
+        tbl.drawOn(c, margin_l, y_top - tbl_h)
+        return y_top - tbl_h
+
+    adv_y = y_start
 
     def _has_gu(text: str) -> bool:
         return bool(re.search(r"[\u0A80-\u0AFF]", text or ""))
@@ -2033,7 +2096,6 @@ def _render_advocate_header_block(c, advocate_lines, margin_l, max_width, y_star
         has_gu = _has_gu(text)
         has_en = bool(re.search(r"[A-Za-z@]", text))
         if not has_gu:
-            # Pure non-Gujarati header items (degrees, sanad, email, ASCII mobile) render cleanly in Latin Bold
             return [(text, latin_font)]
         if not has_en:
             return [(text, gu_font)]
@@ -2053,6 +2115,61 @@ def _render_advocate_header_block(c, advocate_lines, margin_l, max_width, y_star
         toks = _get_hdr_tokens(text)
         return sum(pdfmetrics.stringWidth(chunk, fn, sz) for chunk, fn in toks)
 
+    def _split_oversized_token(tok: str, sz: float) -> list:
+        """Break an overlong single token (e.g. long email/code without spaces) to fit avail_hdr_w."""
+        parts = re.split(r"(?<=[@.\-_/,])", tok)
+        parts = [p for p in parts if p]
+        if len(parts) <= 1:
+            parts = list(tok)
+        out_segs = []
+        cur_seg = ""
+        for p in parts:
+            cand = cur_seg + p
+            if _get_hdr_width(cand, sz) <= avail_hdr_w or not cur_seg:
+                if _get_hdr_width(cand, sz) > avail_hdr_w and len(p) > 1:
+                    # Split character-by-character when even a single chunk exceeds column width
+                    if cur_seg:
+                        out_segs.append(cur_seg)
+                        cur_seg = ""
+                    for ch in p:
+                        if cur_seg and _get_hdr_width(cur_seg + ch, sz) > avail_hdr_w:
+                            out_segs.append(cur_seg)
+                            cur_seg = ch
+                        else:
+                            cur_seg += ch
+                else:
+                    cur_seg = cand
+            else:
+                out_segs.append(cur_seg)
+                cur_seg = p
+        if cur_seg:
+            out_segs.append(cur_seg)
+        return out_segs
+
+    def _wrap_hdr_lines(text: str, sz: float) -> list:
+        if _get_hdr_width(text, sz) <= avail_hdr_w:
+            return [text]
+        words = text.split()
+        sub_lines = []
+        cur_words = []
+        for w in words:
+            if _get_hdr_width(w, sz) > avail_hdr_w:
+                if cur_words:
+                    sub_lines.append(" ".join(cur_words))
+                    cur_words = []
+                for seg in _split_oversized_token(w, sz):
+                    sub_lines.append(seg)
+                continue
+            cand = " ".join(cur_words + [w])
+            if _get_hdr_width(cand, sz) <= avail_hdr_w or not cur_words:
+                cur_words.append(w)
+            else:
+                sub_lines.append(" ".join(cur_words))
+                cur_words = [w]
+        if cur_words:
+            sub_lines.append(" ".join(cur_words))
+        return [s.strip() for s in sub_lines if s.strip()]
+
     def _draw_hdr_line(text: str, sz: float, y_pos: float, is_name: bool = False):
         if hb_draw_fn is not None and _has_gu(text):
             hb_draw_fn(text, sz, y_pos, is_bold=is_name)
@@ -2065,30 +2182,12 @@ def _render_advocate_header_block(c, advocate_lines, margin_l, max_width, y_star
             c.drawString(cur_x, y_pos, chunk)
             cur_x += pdfmetrics.stringWidth(chunk, fn, sz)
 
-    for i, aln in enumerate(advocate_lines):
+    for i, aln in enumerate(clean_lines):
         sz = adv_name_size if i == 0 else adv_detail_size
-        lead = 22.0 if i == 0 else 17.0
+        lead = 21.5 if i == 0 else 16.5
         is_name = (i == 0)
-
-        line_w = _get_hdr_width(aln, sz)
-        if line_w > avail_hdr_w and " " in aln:
-            words = aln.split()
-            sub_lines = []
-            cur_words = []
-            for w in words:
-                cand = " ".join(cur_words + [w])
-                if _get_hdr_width(cand, sz) <= avail_hdr_w or not cur_words:
-                    cur_words.append(w)
-                else:
-                    sub_lines.append(" ".join(cur_words))
-                    cur_words = [w]
-            if cur_words:
-                sub_lines.append(" ".join(cur_words))
-            for sl in sub_lines:
-                _draw_hdr_line(sl, sz, adv_y, is_name=is_name)
-                adv_y -= lead
-        else:
-            _draw_hdr_line(aln, sz, adv_y, is_name=is_name)
+        for sl in _wrap_hdr_lines(aln, sz):
+            _draw_hdr_line(sl, sz, adv_y, is_name=is_name)
             adv_y -= lead
 
     return adv_y
@@ -2216,9 +2315,23 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
         if v is None:
             return False
         s = clean_labels(str(v)).strip()
-        return bool(s and s.lower() not in ("none", "null", "undefined", "[object object]", "nan"))
+        if not s or s.lower() in ("none", "null", "undefined", "[object object]", "nan"):
+            return False
+        if re.match(r"^[_\-\.\s]+$", s):
+            return False
+        return True
 
     # Extract advocate lines from ctx if available, or parse from content
+    ctx_has_adv_keys = any(
+        k in ctx
+        for k in (
+            "advocate_name", "advocate_qualification",
+            "advocate_enrollment_number", "advocate_enrollment_no",
+            "advocate_sanad_no", "sanad_number", "bar_council_no",
+            "advocate_address", "office_address",
+            "advocate_email", "advocate_mobile",
+        )
+    )
     adv_name = (ctx.get("advocate_name") or "").strip()
     adv_qual = (ctx.get("advocate_qualification") or "").strip()
     adv_sanad = (
@@ -2261,11 +2374,17 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
     # 1. Name
     if is_clean_val(adv_name):
         advocate_lines.append(clean_labels(adv_name))
-    elif advocate_lines_raw and is_clean_val(advocate_lines_raw[0]):
+    elif not ctx_has_adv_keys and advocate_lines_raw and is_clean_val(advocate_lines_raw[0]):
         advocate_lines.append(clean_labels(advocate_lines_raw[0]))
 
     # 2. Qualification
-    raw_q = adv_qual if is_clean_val(adv_qual) else (advocate_lines_raw[1] if len(advocate_lines_raw) > 1 and is_clean_val(advocate_lines_raw[1]) and not any(c in advocate_lines_raw[1] for c in ("/", "@")) and not any(c.isdigit() for c in advocate_lines_raw[1]) else "")
+    raw_q = adv_qual if is_clean_val(adv_qual) else (
+        advocate_lines_raw[1]
+        if (not ctx_has_adv_keys and len(advocate_lines_raw) > 1 and is_clean_val(advocate_lines_raw[1])
+            and not any(c in advocate_lines_raw[1] for c in ("/", "@"))
+            and not any(c.isdigit() for c in advocate_lines_raw[1]))
+        else ""
+    )
     if is_clean_val(raw_q):
         q_str = clean_labels(raw_q)
         if not (q_str.startswith("(") and q_str.endswith(")")):
@@ -2273,12 +2392,21 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
         advocate_lines.append(q_str)
 
     # 3. Sanad / Enrollment Number
-    raw_s = adv_sanad if is_clean_val(adv_sanad) else (advocate_lines_raw[2] if len(advocate_lines_raw) > 2 and is_clean_val(advocate_lines_raw[2]) and any(c in advocate_lines_raw[2] for c in ("/", "G", "ગ", "સનદ", "Sanad", "Bar")) else "")
+    raw_s = adv_sanad if is_clean_val(adv_sanad) else (
+        advocate_lines_raw[2]
+        if (not ctx_has_adv_keys and len(advocate_lines_raw) > 2 and is_clean_val(advocate_lines_raw[2])
+            and any(c in advocate_lines_raw[2] for c in ("/", "G", "ગ", "સનદ", "Sanad", "Bar")))
+        else ""
+    )
     if is_clean_val(raw_s):
         advocate_lines.append(clean_labels(raw_s))
 
     # 4. Address
-    raw_a = adv_addr if is_clean_val(adv_addr) else (advocate_lines_raw[3] if len(advocate_lines_raw) > 3 and is_clean_val(advocate_lines_raw[3]) else "")
+    raw_a = adv_addr if is_clean_val(adv_addr) else (
+        advocate_lines_raw[3]
+        if (not ctx_has_adv_keys and len(advocate_lines_raw) > 3 and is_clean_val(advocate_lines_raw[3]))
+        else ""
+    )
     if is_clean_val(raw_a):
         for addr_ln in raw_a.splitlines():
             clean_addr_ln = clean_labels(addr_ln)
@@ -2286,16 +2414,27 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
                 advocate_lines.append(clean_addr_ln)
 
     # 5. Email ID (only when provided)
-    raw_e = adv_email if is_clean_val(adv_email) else (advocate_lines_raw[4] if len(advocate_lines_raw) > 4 and "@" in advocate_lines_raw[4] and is_clean_val(advocate_lines_raw[4]) else "")
+    raw_e = adv_email if is_clean_val(adv_email) else (
+        advocate_lines_raw[4]
+        if (not ctx_has_adv_keys and len(advocate_lines_raw) > 4 and "@" in advocate_lines_raw[4]
+            and is_clean_val(advocate_lines_raw[4]))
+        else ""
+    )
     if is_clean_val(raw_e):
         advocate_lines.append(clean_labels(raw_e))
 
     # 6. Mobile Number (last line)
-    raw_m = adv_mob if is_clean_val(adv_mob) else (advocate_lines_raw[-1] if advocate_lines_raw and any(c.isdigit() for c in advocate_lines_raw[-1]) and is_clean_val(advocate_lines_raw[-1]) else "")
+    raw_m = adv_mob if is_clean_val(adv_mob) else (
+        advocate_lines_raw[-1]
+        if (not ctx_has_adv_keys and advocate_lines_raw and len(advocate_lines_raw) > 1
+            and any(c.isdigit() for c in advocate_lines_raw[-1])
+            and is_clean_val(advocate_lines_raw[-1]))
+        else ""
+    )
     if is_clean_val(raw_m):
         advocate_lines.append(clean_labels(raw_m))
 
-    advocate_lines = [al for al in advocate_lines if is_clean_val(al)]
+    advocate_lines = [re.sub(r"[ \t]+", " ", al).strip() for al in advocate_lines if is_clean_val(al)]
 
     # Parse court, place, case line, parties
     court_lines = []
@@ -2535,14 +2674,14 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
                     c = pdfcanvas.Canvas(buf, pagesize=pagesize)
 
                     def _draw_hb_shaped(shaped_items, line_w, y_pos, align="left", x_start=margin_l, width_limit=max_width, is_bold=False, underline=False, latin_fn=hb_latin_norm, size_pt=14.0, space_adv=0.0, is_word_list=False, actual_text=""):
+                        bold_dx = round(max(0.20, size_pt * 0.018), 2) if is_bold else 0.0
                         if align == "center":
                             cur_x = x_start + (width_limit - line_w) / 2.0
                         elif align == "right":
-                            cur_x = x_start + width_limit - line_w
+                            cur_x = x_start + width_limit - line_w - bold_dx
                         else:
                             cur_x = x_start
                         start_x = cur_x
-                        bold_dx = round(max(0.20, size_pt * 0.018), 2) if is_bold else 0.0
 
                         c.setFont(font_name, size_pt)
                         if actual_text:
@@ -2625,16 +2764,16 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
                         hb_draw_fn=_hb_hdr_draw,
                     )
 
-                    y = min(y - img_size - 10.0, adv_y - 10.0)
+                    y = min(y - img_size - 8.0, adv_y - 8.0)
 
                     # Horizontal Rule 1
                     c.setLineWidth(1.0)
                     c.line(margin_l, y, margin_l + max_width, y)
-                    y -= 44.0
+                    y -= 28.0
 
-                    # Title: "વકીલાતનામું" with proper breathing space
+                    # Title: "વકીલાતનામું" with balanced breathing space
                     y = draw_hb_line("વકીલાતનામું", title_size, margin_l, y, align="center", width_limit=max_width, is_bold=True, underline=True, line_step=22.0)
-                    y -= 36.0
+                    y -= 24.0
 
                     # Court Heading & Mukam
                     for cln in court_lines:
@@ -2669,6 +2808,9 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
                     for bln in body_lines:
                         lines_wrap, space_adv = _wrap_hb_lines(hb_font, upem, bln, body_size, max_width, indent_pt=body_indent, latin_font=hb_latin_norm)
                         for ln in lines_wrap:
+                            if y < margin_b + 8.0:
+                                c.showPage()
+                                y = page_h - margin_t - body_size
                             w_list = ln["words"]
                             width = ln["width"]
                             line_indent = ln.get("indent", 0.0)
@@ -2696,35 +2838,56 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
                             if ln.get("text"):
                                 c._code.append("EMC")
                             y -= body_line_h
-                        y -= 16.0
-                    y -= 12.0
+                        y -= 14.0
+                    y -= 6.0
+
+                    # Column boundaries (computed upfront for pagination height check)
+                    col1_x = margin_l
+                    col1_w = 170.0
+                    col2_x = margin_l + 180.0
+                    col2_w = max_width - 180.0
+
+                    lbl_p_pre = "પક્ષકારનું નામ :- "
+                    lbl_a_pre = "એડવોકેટનું નામ :- "
+                    p_name_lines_count = 1
+                    if p_name:
+                        full_p_w = sum(g["adv"] for g in _shape_hb_word(hb_font, upem, f"{lbl_p_pre}{p_name}", name_size))
+                        if full_p_w > col1_w:
+                            p_wrapped_cnt = len(_wrap_hb_lines(hb_font, upem, p_name, name_size, col1_w, indent_pt=0.0)[0])
+                            p_name_lines_count = 1 + max(1, p_wrapped_cnt)
+                    a_name_lines_count = 1
+                    if a_name:
+                        full_a_w = sum(g["adv"] for g in _shape_hb_word(hb_font, upem, f"{lbl_a_pre}{a_name}", name_size))
+                        if full_a_w > col2_w:
+                            a_wrapped_cnt = len(_wrap_hb_lines(hb_font, upem, a_name, name_size, col2_w, indent_pt=0.0)[0])
+                            a_name_lines_count = 1 + max(1, a_wrapped_cnt)
+                    max_name_lines = max(p_name_lines_count, a_name_lines_count)
+
+                    gap_above_sig = 26.0
+                    sig_to_name_gap = 46.0
+                    req_bottom_h = (len(date_lines) * 18.0) + gap_above_sig + sig_to_name_gap + ((max_name_lines - 1) * 14.0) + 6.0
+                    if (y - req_bottom_h) < margin_b:
+                        c.showPage()
+                        y = page_h - margin_t - date_size
 
                     # Date & Place
                     for dln in date_lines:
                         y = draw_hb_line(dln, date_size, margin_l, y, align="left", width_limit=max_width, is_bold=False, line_step=18.0)
-                        y -= 20.0
-                    y -= 24.0
-
-                    # Column boundaries
-                    col1_x = margin_l
-                    col1_w = 165.0
-                    col2_x = margin_l + 175.0
-                    col2_w = max_width - 175.0
+                        y -= 18.0
+                    y -= gap_above_sig
 
                     # Row 1: Signatures
                     draw_hb_line(lbl_p_sig, sig_size, col1_x, y, align="left", width_limit=col1_w)
                     c.setLineWidth(0.8)
                     w_sig_p = sum(g["adv"] for g in _shape_hb_word(hb_font, upem, lbl_p_sig, sig_size))
-                    c.line(col1_x + w_sig_p + 2, y - 1, col1_x + col1_w - 5.0, y - 1)
+                    c.line(col1_x + w_sig_p + 2, y - 1, col1_x + col1_w - 6.0, y - 1)
 
                     draw_hb_line(lbl_a_sig, sig_size, col2_x, y, align="left", width_limit=col2_w)
                     w_sig_a = sum(g["adv"] for g in _shape_hb_word(hb_font, upem, lbl_a_sig, sig_size))
                     c.line(col2_x + w_sig_a + 2, y - 1, margin_l + max_width, y - 1)
 
                     # Row 2: Names (strictly aligned baseline) - comfortably spaced below signature line
-                    y_row2 = y - 48.0
-                    lbl_p_pre = "પક્ષકારનું નામ :- "
-                    lbl_a_pre = "એડવોકેટનું નામ :- "
+                    y_row2 = y - sig_to_name_gap
 
                     w_pre_p = sum(g["adv"] for g in _shape_hb_word(hb_font, upem, lbl_p_pre, name_size))
                     if p_name:
@@ -2734,12 +2897,12 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
                             draw_hb_line(full_p, name_size, col1_x, y_row2, align="left", width_limit=col1_w)
                         else:
                             draw_hb_line(lbl_p_pre, name_size, col1_x, y_row2, align="left", width_limit=col1_w)
-                            draw_hb_line(p_name, name_size, col1_x, y_row2 - 14.0, align="left", width_limit=col1_w)
+                            draw_hb_line(p_name, name_size, col1_x, y_row2 - 14.0, align="left", width_limit=col1_w, line_step=14.0)
                     else:
                         # Case B: Blank underline visible
                         draw_hb_line(lbl_p_pre, name_size, col1_x, y_row2, align="left", width_limit=col1_w)
                         c.setLineWidth(0.8)
-                        c.line(col1_x + w_pre_p + 2, y_row2 - 1, col1_x + col1_w - 5.0, y_row2 - 1)
+                        c.line(col1_x + w_pre_p + 2, y_row2 - 1, col1_x + col1_w - 6.0, y_row2 - 1)
 
                     w_pre_a = sum(g["adv"] for g in _shape_hb_word(hb_font, upem, lbl_a_pre, name_size))
                     if a_name:
@@ -2749,7 +2912,7 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
                             draw_hb_line(full_a, name_size, col2_x, y_row2, align="left", width_limit=col2_w)
                         else:
                             draw_hb_line(lbl_a_pre, name_size, col2_x, y_row2, align="left", width_limit=col2_w)
-                            draw_hb_line(a_name, name_size, col2_x, y_row2 - 14.0, align="left", width_limit=col2_w)
+                            draw_hb_line(a_name, name_size, col2_x, y_row2 - 14.0, align="left", width_limit=col2_w, line_step=14.0)
                     else:
                         draw_hb_line(lbl_a_pre, name_size, col2_x, y_row2, align="left", width_limit=col2_w)
                         c.setLineWidth(0.8)
@@ -2890,6 +3053,9 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
         line_idx = 0
         i = 0
         while i < len(words):
+            if cur_y < margin_b + 8.0:
+                c.showPage()
+                cur_y = page_h - margin_t - size_pt
             cur_indent = indent_pt if line_idx == 0 else 0.0
             avail = width_limit - cur_indent
             line_words = []
@@ -2940,83 +3106,99 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
         language=language,
     )
 
-    y = min(y - img_size - 10.0, adv_y - 10.0)
+    y = min(y - img_size - 8.0, adv_y - 8.0)
 
     # Upper Horizontal Rule
     c.setLineWidth(1.0)
     c.line(margin_l, y, margin_l + max_width, y)
-    y -= 44.0
+    y -= 28.0
 
-    # Title: "વકીલાતનામું" / "VAKALATNAMA" with proper breathing space
+    # Title: "વકીલાતનામું" / "VAKALATNAMA" with balanced breathing space
     doc_title = "વકીલાતનામું" if language == "gu" else "VAKALATNAMA"
     y = draw_canvas_line(doc_title, title_size, margin_l, y, align="center", width_limit=max_width, is_bold=True, underline=True, line_step=22.0)
-    y -= 36.0
+    y -= 24.0
 
     # Court Heading & Mukam (Place)
     for cln in court_lines:
         is_first = (cln == court_lines[0])
         sz = court_size if is_first else mukam_size
-        y = draw_canvas_line(cln, sz, margin_l, y, align="center", width_limit=max_width, is_bold=is_first, line_step=(20.0 if is_first else 18.0))
-        y -= (22.0 if is_first else 20.0)
-    y -= 4.0
+        y = draw_canvas_line(cln, sz, margin_l, y, align="center", width_limit=max_width, is_bold=is_first, line_step=(19.0 if is_first else 17.0))
+        y -= (20.0 if is_first else 18.0)
+    y -= 2.0
 
     # Case Line
     if case_line:
         y = draw_canvas_line(case_line, case_size, margin_l, y, align="right", width_limit=max_width, is_bold=False, line_step=18.0)
-        y -= 20.0
+        y -= 18.0
 
     # Parties
     if applicant_line:
         y = draw_canvas_line(applicant_line, party_size, margin_l, y, align="left", width_limit=max_width, is_bold=False, line_step=18.0)
-        y -= 20.0
+        y -= 18.0
     y = draw_canvas_line(versus_line, versus_size, margin_l, y, align="center", width_limit=max_width, is_bold=True, line_step=18.0)
-    y -= 20.0
+    y -= 18.0
     if opponent_line:
         y = draw_canvas_line(opponent_line, party_size, margin_l, y, align="left", width_limit=max_width, is_bold=False, line_step=18.0)
-        y -= 18.0
-    y -= 6.0
+        y -= 16.0
+    y -= 4.0
 
     # Lower Horizontal Rule
     c.setLineWidth(1.0)
     c.line(margin_l, y, margin_l + max_width, y)
-    y -= 26.0
+    y -= 22.0
 
     # Legal Body Paragraphs
     for bln in body_lines:
         y = draw_canvas_paragraph(bln, body_size, margin_l, y, width_limit=max_width, line_height=body_line_h, indent_pt=body_indent)
-        y -= 16.0
-    y -= 12.0
+        y -= 14.0
+    y -= 6.0
+
+    # Column boundaries (computed upfront for pagination height check)
+    col1_x = margin_l
+    col1_w = 170.0
+    col2_x = margin_l + 180.0
+    col2_w = max_width - 180.0  # 188.5 pt
+
+    lbl_p_sig = "પક્ષકારની સહી :- " if language == "gu" else "Party's signature :- "
+    lbl_a_sig = "એડવોકેટની સહી :- " if language == "gu" else "Advocate's signature :- "
+    lbl_p_prefix = "પક્ષકારનું નામ :- " if language == "gu" else "Party's name :- "
+    lbl_a_prefix = "એડવોકેટનું નામ :- " if language == "gu" else "Advocate's name :- "
+
+    p_name_lines_count = 1
+    if p_name:
+        if _get_token_width(f"{lbl_p_prefix}{p_name}", name_size) > col1_w:
+            p_name_lines_count = 1 + len(_wrap_canvas_lines(p_name, name_size, col1_w, is_bold=False))
+    a_name_lines_count = 1
+    if a_name:
+        if _get_token_width(f"{lbl_a_prefix}{a_name}", name_size) > col2_w:
+            a_name_lines_count = 1 + len(_wrap_canvas_lines(a_name, name_size, col2_w, is_bold=False))
+    max_name_lines = max(p_name_lines_count, a_name_lines_count)
+
+    gap_above_sig = 26.0
+    sig_to_name_gap = 46.0
+    req_bottom_h = (len(date_lines) * 18.0) + gap_above_sig + sig_to_name_gap + ((max_name_lines - 1) * 14.0) + 6.0
+    if (y - req_bottom_h) < margin_b:
+        c.showPage()
+        y = page_h - margin_t - date_size
 
     # Date & Place
     for dln in date_lines:
         y = draw_canvas_line(dln, date_size, margin_l, y, align="left", width_limit=max_width, is_bold=False, line_step=18.0)
-        y -= 20.0
-    y -= 24.0
-
-    # Column boundaries
-    col1_x = margin_l
-    col1_w = 165.0
-    col2_x = margin_l + 175.0
-    col2_w = max_width - 175.0  # 193.5 pt
+        y -= 18.0
+    y -= gap_above_sig
 
     # Row 1: Side-by-side Signatures
-    lbl_p_sig = "પક્ષકારની સહી :- " if language == "gu" else "Party's signature :- "
-    lbl_a_sig = "એડવોકેટની સહી :- " if language == "gu" else "Advocate's signature :- "
-
     draw_canvas_line(lbl_p_sig, sig_size, col1_x, y, align="left", width_limit=col1_w)
     c.setLineWidth(0.8)
     w_p_sig = _get_token_width(lbl_p_sig, sig_size)
-    c.line(col1_x + w_p_sig + 2, y - 1, col1_x + col1_w - 5.0, y - 1)
+    c.line(col1_x + w_p_sig + 2, y - 1, col1_x + col1_w - 6.0, y - 1)
 
     draw_canvas_line(lbl_a_sig, sig_size, col2_x, y, align="left", width_limit=col2_w)
     w_a_sig = _get_token_width(lbl_a_sig, sig_size)
     c.line(col2_x + w_a_sig + 2, y - 1, margin_l + max_width, y - 1)
 
     # Row 2: Side-by-side Names (strictly aligned baseline) - comfortably spaced below signature line
-    y_row2 = y - 48.0
-
-    lbl_p_prefix = "પક્ષકારનું નામ :- " if language == "gu" else "Party's name :- "
-    lbl_a_prefix = "એડવોકેટનું નામ :- " if language == "gu" else "Advocate's name :- "
+    y_row2 = y - sig_to_name_gap
 
     # Left Column: Party Name
     w_p_pre = _get_token_width(lbl_p_prefix, name_size)
@@ -3027,12 +3209,12 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
             draw_canvas_line(full_p, name_size, col1_x, y_row2, align="left", width_limit=col1_w)
         else:
             draw_canvas_line(lbl_p_prefix, name_size, col1_x, y_row2, align="left", width_limit=col1_w)
-            draw_canvas_line(p_name, name_size, col1_x, y_row2 - 14.0, align="left", width_limit=col1_w)
+            draw_canvas_line(p_name, name_size, col1_x, y_row2 - 14.0, align="left", width_limit=col1_w, line_step=14.0)
     else:
         # Case B: Blank underline visible
         draw_canvas_line(lbl_p_prefix, name_size, col1_x, y_row2, align="left", width_limit=col1_w)
         c.setLineWidth(0.8)
-        c.line(col1_x + w_p_pre + 2, y_row2 - 1, col1_x + col1_w - 5.0, y_row2 - 1)
+        c.line(col1_x + w_p_pre + 2, y_row2 - 1, col1_x + col1_w - 6.0, y_row2 - 1)
 
     # Right Column: Advocate Name
     w_a_pre = _get_token_width(lbl_a_prefix, name_size)
@@ -3044,7 +3226,7 @@ def _generate_pdf_vakalatnama_inner(content: str, language: str = "gu", settings
         else:
             # Wrap strictly within column 2, never shifting column 1
             draw_canvas_line(lbl_a_prefix, name_size, col2_x, y_row2, align="left", width_limit=col2_w)
-            draw_canvas_line(a_name, name_size, col2_x, y_row2 - 14.0, align="left", width_limit=col2_w)
+            draw_canvas_line(a_name, name_size, col2_x, y_row2 - 14.0, align="left", width_limit=col2_w, line_step=14.0)
     else:
         draw_canvas_line(lbl_a_prefix, name_size, col2_x, y_row2, align="left", width_limit=col2_w)
         c.setLineWidth(0.8)
