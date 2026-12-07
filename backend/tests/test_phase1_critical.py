@@ -665,13 +665,13 @@ async def test_user_cannot_access_other_users_case(client, clean_db):
 
 @pytest.mark.asyncio
 async def test_wallet_no_repeat_free_credits(client, clean_db):
-    """If wallet is missing, GET /wallet must NOT give 5 credits again."""
+    """If wallet is missing, GET /wallet must NOT give 50 credits again."""
     creds = await register_user(client, "9000300001")
     h = auth(creds["token"])
 
-    # Confirm initial 5 credits
+    # Confirm initial 50 credits
     w1 = (await client.get("/api/wallet", headers=h)).json()
-    assert w1["balance"] == 5
+    assert w1["balance"] == 50
 
     # Manually delete the wallet document to simulate abuse
     _snaps = await db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", creds["user"]["id"])).get()

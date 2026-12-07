@@ -15,12 +15,12 @@ export default function Congrats() {
         </View>
         <Text style={styles.title}>Congratulations!</Text>
         <Text style={styles.big}>
-          You received <Text style={{ color: "#C5A059" }}>5 FREE</Text> Templates
+          You received <Text style={{ color: "#C5A059" }}>50 FREE</Text> Credits
         </Text>
-        <Text style={styles.sub}>Start creating professional court applications now.</Text>
+        <Text style={styles.sub}>Welcome to NyaySetu Pro! You have received 50 FREE Credits.</Text>
 
         <View style={styles.rowStats}>
-          <Stat label="Free Credits" value="5" />
+          <Stat label="Free Credits" value="50" />
           <Stat label="Templates" value="23+" />
           <Stat label="Languages" value="EN / GU" />
         </View>

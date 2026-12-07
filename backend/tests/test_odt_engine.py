@@ -178,9 +178,9 @@ class TestOdtDownloadEndpoint:
         content = z.read("content.xml").decode("utf-8")
         assert "Ramesh Patel" in content, "filled value missing from ODT"
         assert "Personal reasons" in content
-        # Credit consumed exactly once (5 signup - 1 = 4)
+        # Credit consumed exactly once (50 signup - 1 = 49)
         w = app_client.get("/api/wallet", headers=headers).json()
-        assert w["balance"] == 4, f"expected 4 after one ODT download, got {w['balance']}"
+        assert w["balance"] == 49, f"expected 49 after one ODT download, got {w['balance']}"
 
     def test_download_odt_refund_on_failure(self):
         # Unknown template -> generation fails before credit is consumed
@@ -190,7 +190,7 @@ class TestOdtDownloadEndpoint:
                             json=_adjournment_payload(template_id="does_not_exist"))
         assert r.status_code == 404
         w = app_client.get("/api/wallet", headers=headers).json()
-        assert w["balance"] == 5, "no credit should be consumed when the template is missing"
+        assert w["balance"] == 50, "no credit should be consumed when the template is missing"
 
     def test_download_odt_invalid_format_rejected(self):
         token = _login("9900000003")

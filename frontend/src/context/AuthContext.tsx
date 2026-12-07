@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { AppState, Platform } from "react-native";
 import { onAuthStateChanged } from "firebase/auth";
 import { api, getRefreshToken, getToken, invalidateApiCache, setOnUnauthorized, setTokens } from "@/src/api/client";
+import { setCachedWallet } from "@/src/constants/plans";
 import { firebaseSignOutClient } from "@/src/hooks/useFirebaseAuth";
 import { getFirebaseAuth } from "@/src/firebase/config";
 import { storage } from "@/src/utils/storage";
@@ -50,12 +51,22 @@ interface AuthResult {
   is_new: boolean;
   is_profile_complete?: boolean;
   profile_completed?: boolean;
+  signup_bonus_awarded?: boolean;
+  credits_awarded?: number;
+  welcome_message?: string | null;
+}
+
+export interface WelcomeBonus {
+  credits: number;
+  message: string;
 }
 
 interface AuthCtx {
   user: User | null;
   ready: boolean;
   loading: boolean;
+  welcomeBonus: WelcomeBonus | null;
+  dismissWelcomeBonus: () => Promise<void>;
   signInOtp: (mobile: string) => Promise<void>;
   verifyOtp: (mobile: string, otp: string, referralCode?: string) => Promise<AuthResult>;
   signInPassword: (identifier: string, password: string, referralCode?: string) => Promise<AuthResult>;
@@ -77,6 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [profileSkipped, setProfileSkipped] = useState(false);
+  const [welcomeBonus, setWelcomeBonus] = useState<WelcomeBonus | null>(null);
 
   const syncSkippedState = useCallback(async (uid?: string | null) => {
     if (!uid) {
@@ -90,6 +102,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfileSkipped(false);
     }
   }, []);
+
+  const syncUserState = useCallback((u: User | null) => {
+    if (u && typeof u.wallet_balance === "number") {
+      setCachedWallet({ balance: u.wallet_balance, total_used: u.total_credits_used ?? 0 });
+    }
+  }, []);
+
+  const syncWelcomeBonusState = useCallback(async (uid?: string | null) => {
+    if (!uid) {
+      setWelcomeBonus(null);
+      return;
+    }
+    try {
+      const saved = await storage.get<WelcomeBonus | null>(`nyaysetu_welcome_bonus_${uid}`, null);
+      setWelcomeBonus(saved && typeof saved === "object" && typeof saved.message === "string" ? saved : null);
+    } catch {
+      setWelcomeBonus(null);
+    }
+  }, []);
+
+  const dismissWelcomeBonus = useCallback(async () => {
+    setWelcomeBonus(null);
+    if (user?.id) {
+      await storage.remove(`nyaysetu_welcome_bonus_${user.id}`).catch(() => {});
+    }
+  }, [user?.id]);
+
+  const applyAuthResponse = useCallback(async (res: any): Promise<AuthResult> => {
+    await setTokens(res.token, res.refresh_token);
+    setUser(res.user);
+    syncUserState(res.user);
+    if (res.user) await storage.set("nyaysetu_user_profile", res.user);
+    if (res.is_new && res.signup_bonus_awarded && res.user?.id) {
+      const credits = Number(res.credits_awarded ?? res.user?.wallet_balance ?? 50);
+      const bonus: WelcomeBonus = {
+        credits,
+        message: res.welcome_message || "Welcome to NyaySetu Pro! You have received 50 FREE Credits.",
+      };
+      setWelcomeBonus(bonus);
+      await storage.set(`nyaysetu_welcome_bonus_${res.user.id}`, bonus).catch(() => {});
+    } else if (res.user?.id && !res.is_new) {
+      setWelcomeBonus(null);
+      await storage.remove(`nyaysetu_welcome_bonus_${res.user.id}`).catch(() => {});
+    }
+    return {
+      is_new: Boolean(res.is_new),
+      is_profile_complete: res.user?.is_profile_complete ?? res.user?.profile_completed,
+      profile_completed: res.user?.profile_completed ?? res.user?.is_profile_complete,
+      signup_bonus_awarded: Boolean(res.signup_bonus_awarded),
+      credits_awarded: res.credits_awarded,
+      welcome_message: res.welcome_message ?? null,
+    };
+  }, [syncUserState, syncWelcomeBonusState]);
 
   const skipProfileCompletion = useCallback(async () => {
     setProfileSkipped(true);
@@ -105,7 +170,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       cachedUser = await storage.get("nyaysetu_user_profile", null as any);
       if (cachedUser && typeof cachedUser === "object" && cachedUser.id) {
         setUser(cachedUser);
+        syncUserState(cachedUser);
         await syncSkippedState(cachedUser.id);
+        await syncWelcomeBonusState(cachedUser.id);
         // Stale-While-Revalidate: allow immediate paint with cached profile
         setReady(true);
       }
@@ -127,9 +194,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             console.info("[AuthContext] Active Firebase session detected, establishing backend session...");
             const idToken = await fbAuth.currentUser.getIdToken(true);
             const res = await api.firebaseAuth(idToken);
-            await setTokens(res.token, res.refresh_token);
-            setUser(res.user);
-            if (res.user) await storage.set("nyaysetu_user_profile", res.user);
+            await applyAuthResponse(res);
             setReady(true);
             return;
           } catch (fbErr) {
@@ -147,7 +212,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const u = await api.me();
       if (u && typeof u === "object") {
         setUser(u);
+        syncUserState(u);
         await syncSkippedState(u.id);
+        await syncWelcomeBonusState(u.id);
         await storage.set("nyaysetu_user_profile", u);
       }
     } catch (err: any) {
@@ -159,7 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setReady(true);
     }
-  }, []);
+  }, [applyAuthResponse, syncSkippedState, syncUserState, syncWelcomeBonusState]);
 
   useEffect(() => {
     refresh().finally(() => setReady(true));
@@ -181,9 +248,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               console.info("[AuthContext] onAuthStateChanged restored user, syncing backend session...");
               const idToken = await fbUser.getIdToken();
               const res = await api.firebaseAuth(idToken);
-              await setTokens(res.token, res.refresh_token);
-              setUser(res.user);
-              if (res.user) await storage.set("nyaysetu_user_profile", res.user);
+              await applyAuthResponse(res);
             } catch (e) {
               console.warn("[AuthContext] onAuthStateChanged silent exchange failed", e);
             }
@@ -214,6 +279,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (u && typeof u === "object") {
           lastSyncAt = Date.now();
           setUser((prev) => (prev ? { ...prev, ...u } : u));
+          syncUserState(u);
           storage.set("nyaysetu_user_profile", u);
         }
       } catch {
@@ -307,14 +373,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const res = await api.verifyOtp(mobile, otp, referralCode);
-      await setTokens(res.token, res.refresh_token);
-      setUser(res.user);
-      if (res.user) await storage.set("nyaysetu_user_profile", res.user);
-      return {
-        is_new: res.is_new,
-        is_profile_complete: res.user?.is_profile_complete ?? res.user?.profile_completed,
-        profile_completed: res.user?.profile_completed ?? res.user?.is_profile_complete,
-      };
+      return await applyAuthResponse(res);
     } finally {
       setLoading(false);
     }
@@ -324,14 +383,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const res = await api.login(identifier, password, referralCode);
-      await setTokens(res.token, res.refresh_token);
-      setUser(res.user);
-      if (res.user) await storage.set("nyaysetu_user_profile", res.user);
-      return {
-        is_new: res.is_new,
-        is_profile_complete: res.user?.is_profile_complete ?? res.user?.profile_completed,
-        profile_completed: res.user?.profile_completed ?? res.user?.is_profile_complete,
-      };
+      return await applyAuthResponse(res);
     } finally {
       setLoading(false);
     }
@@ -348,14 +400,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         email: data.email,
         referral_code: data.referralCode,
       });
-      await setTokens(res.token, res.refresh_token);
-      setUser(res.user);
-      if (res.user) await storage.set("nyaysetu_user_profile", res.user);
-      return {
-        is_new: res.is_new,
-        is_profile_complete: res.user?.is_profile_complete ?? res.user?.profile_completed,
-        profile_completed: res.user?.profile_completed ?? res.user?.is_profile_complete,
-      };
+      return await applyAuthResponse(res);
     } finally {
       setLoading(false);
     }
@@ -365,14 +410,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const res = await api.googleExchange(code, redirectUri, referralCode);
-      await setTokens(res.token, res.refresh_token);
-      setUser(res.user);
-      if (res.user) await storage.set("nyaysetu_user_profile", res.user);
-      return {
-        is_new: res.is_new,
-        is_profile_complete: res.user?.is_profile_complete ?? res.user?.profile_completed,
-        profile_completed: res.user?.profile_completed ?? res.user?.is_profile_complete,
-      };
+      return await applyAuthResponse(res);
     } finally {
       setLoading(false);
     }
@@ -382,14 +420,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const res = await api.firebaseAuth(idToken, referralCode);
-      await setTokens(res.token, res.refresh_token);
-      setUser(res.user);
-      if (res.user) await storage.set("nyaysetu_user_profile", res.user);
-      return {
-        is_new: res.is_new,
-        is_profile_complete: res.user?.is_profile_complete ?? res.user?.profile_completed,
-        profile_completed: res.user?.profile_completed ?? res.user?.is_profile_complete,
-      };
+      return await applyAuthResponse(res);
     } finally {
       setLoading(false);
     }
@@ -404,6 +435,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await setTokens(null, null);
     setUser(null);
     setProfileSkipped(false);
+    setWelcomeBonus(null);
+    setCachedWallet({ balance: 0, total_used: 0 });
     await storage.remove("nyaysetu_user_profile");
     await catalogCache.clearCache();
     // Clear the Firebase client session too (no-op when Firebase is not
@@ -427,7 +460,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ user, ready, loading, signInOtp, verifyOtp, signInPassword, registerAccount, completeGoogleCode, firebaseExchange, refresh, signOut, deleteAccount, setUser, profileSkipped, skipProfileCompletion }}>
+    <Ctx.Provider value={{ user, ready, loading, welcomeBonus, dismissWelcomeBonus, signInOtp, verifyOtp, signInPassword, registerAccount, completeGoogleCode, firebaseExchange, refresh, signOut, deleteAccount, setUser, profileSkipped, skipProfileCompletion }}>
       {children}
     </Ctx.Provider>
   );

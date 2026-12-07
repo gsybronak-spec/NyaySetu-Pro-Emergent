@@ -189,7 +189,7 @@ async def test_google_exchange_new_user_onboarding(client, clean_db, google_conf
     assert data["token"]
 
     wallet = await db.wallets.find_one({"user_id": data["user"]["id"]})
-    assert wallet and wallet["balance"] == 5  # signup credits granted
+    assert wallet and wallet["balance"] == 50  # signup credits granted
 
 
 async def test_google_exchange_existing_user_logs_in(client, clean_db, google_configured):

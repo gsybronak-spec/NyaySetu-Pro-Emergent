@@ -39,7 +39,7 @@ interface ProfileFormProps {
 export function ProfileForm({ mode, onSuccess, onCancel }: ProfileFormProps) {
   const { colors, isDark } = useTheme();
   const { ui } = useAppLanguage();
-  const { user, refresh, signOut, ready, profileSkipped, skipProfileCompletion } = useAuth();
+  const { user, refresh, signOut, ready, profileSkipped, skipProfileCompletion, welcomeBonus } = useAuth();
   const { isDesktop } = useResponsive();
 
   // If in onboarding mode and user is already completed or skipped, route directly to home
@@ -318,6 +318,19 @@ export function ProfileForm({ mode, onSuccess, onCancel }: ProfileFormProps) {
               </Pressable>
             ) : null}
           </View>
+
+          {/* Welcome Bonus Card */}
+          {mode === "onboarding" && welcomeBonus ? (
+            <View testID="onboarding-welcome-bonus" style={styles.welcomeBonusCard}>
+              <Ionicons name="gift" size={22} color="#C5A059" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.welcomeBonusTitle}>{welcomeBonus.message}</Text>
+                <Text style={styles.welcomeBonusBalance}>
+                  Available Balance: {user?.wallet_balance ?? welcomeBonus.credits} FREE Credits
+                </Text>
+              </View>
+            </View>
+          ) : null}
 
           {/* Header Card */}
           <View style={styles.card}>
@@ -874,6 +887,29 @@ const styles = StyleSheet.create({
   roleTextActive: {
     color: "#061024",
     fontWeight: "700",
+  },
+  welcomeBonusCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: Radius.md,
+    backgroundColor: "rgba(197, 160, 89, 0.14)",
+    borderWidth: 1,
+    borderColor: "rgba(197, 160, 89, 0.45)",
+    marginBottom: Spacing.md,
+  },
+  welcomeBonusTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FDFDFD",
+    lineHeight: 18,
+  },
+  welcomeBonusBalance: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#C5A059",
+    marginTop: 2,
   },
   infoBanner: {
     flexDirection: "row",

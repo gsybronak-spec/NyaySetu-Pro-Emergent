@@ -253,7 +253,7 @@ async def ensure_baseline_templates(request):
         await client.collection("users").document("lawyer_001").set({"active": True, "status": "active"}, merge=True)
         await client.collection("wallets").document("lawyer_001").set({"id": "lawyer_001", "user_id": "lawyer_001", "balance": 50}, merge=True)
         await client.collection("wallets").document("wallet_lawyer_001").set({"id": "wallet_lawyer_001", "user_id": "lawyer_001", "balance": 50}, merge=True)
-        await client.collection("settings").document("signup_credits").set({"key": "signup_credits", "value": 5, "type": "int"}, merge=True)
+        await client.collection("settings").document("signup_credits").set({"key": "signup_credits", "value": 50, "signup_bonus_v2": True, "type": "int"}, merge=True)
         await client.collection("settings").document("otp_max_attempts").set({"key": "otp_max_attempts", "value": 5, "type": "int"}, merge=True)
 
     skip_seed = (

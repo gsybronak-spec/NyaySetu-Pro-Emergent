@@ -145,14 +145,14 @@ class TestAccountDeletion(unittest.IsolatedAsyncioTestCase):
                 await server.get_user(authorization=f"Bearer {token_u1}")
             self.assertEqual(ctx.exception.status_code, 401)
 
-            # Re-registering with deleted mobile grants 0 free signup credits; brand new mobile gets 5
+            # Re-registering with deleted mobile grants 0 free signup credits; brand new mobile gets 50
             re_user = await server.create_new_user(mobile="9876543210", provider="mobile")
             re_wallet = next(w for w in self.store["wallets"].values() if w["user_id"] == re_user["id"])
             self.assertEqual(re_wallet["balance"], 0)
 
             fresh_user = await server.create_new_user(mobile="9123456789", provider="mobile")
             fresh_wallet = next(w for w in self.store["wallets"].values() if w["user_id"] == fresh_user["id"])
-            self.assertEqual(fresh_wallet["balance"], 5)
+            self.assertEqual(fresh_wallet["balance"], 50)
 
     async def test_partial_child_failure_does_not_orphan_user(self):
         with patch.object(server, "db", self.mem_db), \

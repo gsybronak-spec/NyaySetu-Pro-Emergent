@@ -133,7 +133,7 @@ async def test_admin_lists_all_settings(client, clean_db):
     assert keys == {"signup_credits", "default_page_size",
                     "otp_ttl_seconds", "otp_resend_cooldown_seconds", "otp_max_attempts"}
     by_key = {s["key"]: s for s in r.json()}
-    assert by_key["signup_credits"]["value"] == 5
+    assert by_key["signup_credits"]["value"] == 50
     assert by_key["default_page_size"]["value"] == "A4"
     assert by_key["signup_credits"]["type"] == "int"
     assert by_key["default_page_size"]["type"] == "str"
@@ -184,7 +184,7 @@ async def test_signup_credits_setting_applies(client, clean_db):
     assert wallet["balance"] == 12
     assert wallet["free_credits_granted"] == 12
     # Revert setting to baseline
-    await client.put("/api/admin/settings/signup_credits", json={"value": 5}, headers=H(token))
+    await client.put("/api/admin/settings/signup_credits", json={"value": 50}, headers=H(token))
 
 
 async def test_otp_max_attempts_setting_enforced(client, clean_db):
@@ -255,4 +255,4 @@ async def test_settings_update_is_audited(client, clean_db):
     assert entries[0]["target"] == "signup_credits"
     assert entries[0]["metadata"]["value"] == 8
     # Revert setting to baseline
-    await client.put("/api/admin/settings/signup_credits", json={"value": 5}, headers=H(token))
+    await client.put("/api/admin/settings/signup_credits", json={"value": 50}, headers=H(token))

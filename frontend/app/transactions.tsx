@@ -52,11 +52,15 @@ export default function Transactions() {
       <View style={isDesktop ? { maxWidth: 820, width: "100%" } : undefined}>
         <View style={[styles.card, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
           <View style={[styles.icon, { backgroundColor: (colors.brandPrimary + "1A") }]}>
-            <Ionicons name={item.mock ? "card-outline" : "wallet-outline"} size={18} color={colors.brandPrimary} />
+            <Ionicons
+              name={item.type === "signup_bonus" ? "gift-outline" : item.mock ? "card-outline" : "wallet-outline"}
+              size={18}
+              color={colors.brandPrimary}
+            />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 14 }} numberOfLines={1}>
-              {item.plan_name || ui("Template Credits", "અરજી ક્રેડિટ્સ")}
+              {item.description || item.plan_name || ui("Template Credits", "અરજી ક્રેડિટ્સ")}
             </Text>
             <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{fmtDate(item.created_at)}</Text>
             {item.reference ? (

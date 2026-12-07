@@ -11,6 +11,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { useAppLanguage } from "@/src/context/AppLanguageContext";
 import { api } from "@/src/api/client";
 import { Radius, Spacing } from "@/src/theme/tokens";
+import { setCachedWallet } from "@/src/constants/plans";
 import { formatAdvocateName, formatDisplayName } from "@/src/utils/advocate";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { DesktopPage, StatCard } from "@/src/components/DesktopPage";
@@ -23,7 +24,7 @@ import { storage } from "@/src/utils/storage";
 
 export default function Home() {
   const { colors, isDark } = useTheme();
-  const { user } = useAuth();
+  const { user, welcomeBonus, dismissWelcomeBonus } = useAuth();
   const { appLang, setAppLang, t, ui } = useAppLanguage();
   const { isDesktop } = useResponsive();
   const insets = useSafeAreaInsets();
@@ -55,7 +56,10 @@ export default function Home() {
       catalogCache.getActiveTemplatePairs(false).catch(() => catalogCache.peekActiveTemplatePairs()),
     ]);
     if (q?.quote) setQuote(q.quote);
-    if (w && typeof w === "object") setWallet(w);
+    if (w && typeof w === "object") {
+      setWallet(w);
+      setCachedWallet(w);
+    }
     setDrafts(Array.isArray(drs) ? drs : []);
     const active = Array.isArray(activePairs) && activePairs.length > 0 ? activePairs : catalogCache.peekActiveTemplatePairs();
     setAllTemplatePairs(active);
@@ -85,6 +89,15 @@ export default function Home() {
       unsub();
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof user?.wallet_balance === "number") {
+      setWallet((prev) => ({
+        balance: user.wallet_balance!,
+        total_used: user.total_credits_used ?? prev.total_used,
+      }));
+    }
+  }, [user?.wallet_balance, user?.total_credits_used]);
 
 
 
@@ -133,6 +146,38 @@ export default function Home() {
   const greeting = hour < 12 ? t("goodMorning") : hour < 18 ? t("goodAfternoon") : t("goodEvening");
   const advocateName = formatDisplayName(user, t("advocate"), appLang);
   const displayQuote = appLang === "gu" && !/[\u0A80-\u0AFF]/.test(quote) ? t("defaultQuote") : quote;
+
+  const renderWelcomeBonusBanner = () =>
+    welcomeBonus ? (
+      <View
+        testID="home-welcome-bonus"
+        style={[
+          styles.welcomeBonusBanner,
+          {
+            backgroundColor: isDark ? "rgba(197,160,89,0.14)" : "#FDF8EC",
+            borderColor: "rgba(197,160,89,0.45)",
+          },
+        ]}
+      >
+        <View style={styles.welcomeBonusIcon}>
+          <Ionicons name="gift" size={20} color="#C5A059" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.welcomeBonusTitle, { color: colors.onSurface }]}>
+            {welcomeBonus.message}
+          </Text>
+          <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>
+            {ui(
+              `Current balance: ${wallet.balance || welcomeBonus.credits} credits`,
+              `હાલનું બેલેન્સ: ${wallet.balance || welcomeBonus.credits} ક્રેડિટ્સ`
+            )}
+          </Text>
+        </View>
+        <Pressable testID="dismiss-welcome-bonus" onPress={dismissWelcomeBonus} hitSlop={10}>
+          <Ionicons name="close" size={18} color={colors.muted} />
+        </Pressable>
+      </View>
+    ) : null;
 
   const renderLanguageToggle = (onDarkHero = false) => (
     <View
@@ -223,6 +268,8 @@ export default function Home() {
             </Pressable>
           </View>
         ) : null}
+
+        {renderWelcomeBonusBanner()}
 
         {/* Top welcome + banner */}
         <LinearGradient
@@ -484,6 +531,7 @@ export default function Home() {
             </Pressable>
           </View>
         )}
+        {renderWelcomeBonusBanner()}
         {/* Welcome Card */}
         <LinearGradient
           colors={isDark ? ["#0B1B3D", "#112240"] : ["#0B1B3D", "#1D2D50"]}
@@ -797,6 +845,17 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontSize: 14,
   },
+  welcomeBonusBanner: {
+    flexDirection: "row", alignItems: "center", gap: Spacing.md,
+    padding: Spacing.md, borderRadius: Radius.md, borderWidth: 1,
+  },
+  welcomeBonusIcon: {
+    width: 36, height: 36, borderRadius: 10,
+    backgroundColor: "rgba(197,160,89,0.16)",
+    alignItems: "center", justifyContent: "center",
+  },
+  welcomeBonusTitle: { fontSize: 13, fontWeight: "700", lineHeight: 18 },
+
   // Desktop
   desktopGuideBtn: {
     flexDirection: "row", alignItems: "center",

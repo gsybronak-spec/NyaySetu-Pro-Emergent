@@ -84,18 +84,18 @@ class TestReferral:
         code = a["user"]["referral_code"]
         assert code
         wa_before = _wallet(s, a["token"])
-        assert wa_before == 5
+        assert wa_before == 50
 
         # New user B signs up with A's referral_code
         b = _new_user(s, referral_code=code, seed=3)
         assert b["is_new"] is True
 
-        # A should now have +10 => 15
+        # A should now have +10 => 60
         wa_after = _wallet(s, a["token"])
         assert wa_after == wa_before + 10, f"expected {wa_before+10}, got {wa_after}"
 
-        # B stays with 5
-        assert _wallet(s, b["token"]) == 5
+        # B stays with 50
+        assert _wallet(s, b["token"]) == 50
 
         # Re-verify B (existing user) with same referral: no double reward
         s.post(f"{API}/auth/send-otp", json={"mobile": b["mobile"]})
@@ -114,12 +114,12 @@ class TestReferral:
                          "referral_code": a["user"]["referral_code"]})
         assert r.status_code == 200
         # Balance unchanged
-        assert _wallet(s, a["token"]) == 5
+        assert _wallet(s, a["token"]) == 50
 
     def test_invalid_referral_code_ignored(self, s):
         b = _new_user(s, referral_code="NSZZZZZZZZ", seed=5)
         assert b["is_new"] is True
-        assert _wallet(s, b["token"]) == 5  # still gets 5 free credits
+        assert _wallet(s, b["token"]) == 50  # still gets 50 free credits
 
     def test_referral_me_endpoint(self, s):
         # A refers B and C
@@ -162,7 +162,7 @@ class TestRegression:
         assert r.json().get("referral_code")
         r = s.get(f"{API}/wallet", headers=_H(a["token"]))
         assert r.status_code == 200
-        assert r.json()["balance"] == 5
+        assert r.json()["balance"] == 50
 
     def test_template_and_download_still_work(self, s):
         a = _new_user(s, seed=10)

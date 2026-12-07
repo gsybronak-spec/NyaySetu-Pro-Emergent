@@ -13,6 +13,7 @@ import logging
 import secrets
 import threading
 import base64
+from contextlib import AsyncExitStack, asynccontextmanager
 import math
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -424,8 +425,13 @@ def is_template_protected(template_id: str) -> bool:
 
 CANONICAL_ACTIVE_TEMPLATE_WHITELIST = ()
 
+SIGNUP_BONUS_CREDITS = 50
+SIGNUP_BONUS_TXN_TYPE = "signup_bonus"
+SIGNUP_BONUS_DESCRIPTION = "Welcome Bonus – 50 Free Credits"
+WELCOME_BONUS_MESSAGE = "Welcome to NyaySetu Pro! You have received 50 FREE Credits."
+
 _SETTING_DEFAULTS = {
-    "signup_credits": 5,
+    "signup_credits": SIGNUP_BONUS_CREDITS,
     "default_page_size": "A4",
     "otp_ttl_seconds": OTP_TTL_SECONDS,
     "otp_resend_cooldown_seconds": OTP_RESEND_COOLDOWN_SECONDS,
@@ -452,7 +458,7 @@ _SETTING_DEFAULTS = {
     ],
 }
 _SETTING_DESCRIPTIONS = {
-    "signup_credits": "Free credits granted to each new account",
+    "signup_credits": "Welcome bonus free credits granted once to each new account",
     "default_page_size": "Default paper size for generated documents (A4 or Legal)",
     "otp_ttl_seconds": "OTP validity in seconds",
     "otp_resend_cooldown_seconds": "Minimum seconds between OTP resends",
@@ -925,7 +931,7 @@ def _public_user(user: Optional[dict]) -> dict:
     password is set (so the UI can offer Set Password for legacy OTP-only users)."""
     if not user or not isinstance(user, dict):
         return {}
-    u = {k: v for k, v in user.items() if k not in ("_id", "password_hash")}
+    u = {k: v for k, v in user.items() if k not in ("_id", "password_hash", "_signup_bonus_result")}
     u["id"] = str(user.get("id") or "")
     u["has_password"] = bool(user.get("password_hash"))
     
@@ -951,17 +957,226 @@ async def gen_referral_code() -> str:
     return "NS" + secrets.token_hex(4).upper()
 
 
+_KEYED_LOCKS_GUARD = threading.Lock()
+_USER_BONUS_LOCKS: dict[str, asyncio.Lock] = {}
+_IDENTITY_SIGNUP_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _get_keyed_lock(store: dict[str, asyncio.Lock], key: str) -> asyncio.Lock:
+    try:
+        loop = asyncio.get_running_loop()
+        scoped_key = f"{id(loop)}:{key}"
+    except RuntimeError:
+        scoped_key = f"noloop:{key}"
+    with _KEYED_LOCKS_GUARD:
+        if len(store) > 4096:
+            for k in [k for k, v in store.items() if not v.locked()][:2048]:
+                store.pop(k, None)
+        lock = store.get(scoped_key)
+        if lock is None:
+            lock = asyncio.Lock()
+            store[scoped_key] = lock
+        return lock
+
+
+@asynccontextmanager
+async def _identity_signup_guard(*keys: Optional[str]):
+    norm_keys = sorted({str(k).strip().lower() for k in keys if k and str(k).strip()})
+    async with AsyncExitStack() as stack:
+        for k in norm_keys:
+            await stack.enter_async_context(_get_keyed_lock(_IDENTITY_SIGNUP_LOCKS, k))
+        yield
+
+
+def _build_signup_bonus_tx_doc(user_id: str, credits: int, before_balance: int, after_balance: int, ts: str) -> dict:
+    desc = SIGNUP_BONUS_DESCRIPTION if credits == SIGNUP_BONUS_CREDITS else f"Welcome Bonus – {credits} Free Credits"
+    return {
+        "id": f"signup_bonus_{user_id}",
+        "user_id": user_id,
+        "type": SIGNUP_BONUS_TXN_TYPE,
+        "credits": credits,
+        "credit_amount": credits,
+        "amount": 0,
+        "plan_name": desc,
+        "description": desc,
+        "balance_before": before_balance,
+        "balance_after": after_balance,
+        "reference": "SIGNUP_BONUS",
+        "status": "success",
+        "created_at": ts,
+        "timestamp": ts,
+    }
+
+
+async def award_signup_bonus(user_id: str, credits: Optional[int] = None) -> dict:
+    """Atomically and idempotently credit a genuinely new user's wallet once.
+
+    Guarantees:
+    - Uses Firestore @async_transactional when available (plus per-user asyncio lock).
+    - Deterministic transaction id (`signup_bonus_<user_id>`) prevents duplicate awards.
+    - Refuses retroactive awards on pre-existing users (`signup_bonus_eligible` must be True).
+    - Adds onto any existing balance rather than overwriting purchased/referral credits.
+    """
+    if db is None or not user_id:
+        return {"awarded": False, "already_awarded": False, "credits_awarded": 0, "balance": 0}
+
+    bonus_credits = SIGNUP_BONUS_CREDITS if credits is None else max(0, int(credits))
+    async with _get_keyed_lock(_USER_BONUS_LOCKS, user_id):
+        user_ref = db.collection("users").document(user_id)
+        txn_id = f"signup_bonus_{user_id}"
+        txn_ref = db.collection("transactions").document(txn_id)
+
+        existing_wallet_ref = None
+        async for _w in db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", user_id)).limit(1).stream():
+            existing_wallet_ref = _w.reference if hasattr(_w, "reference") else db.collection("wallets").document(_w.id)
+            break
+        wallet_ref = existing_wallet_ref or db.collection("wallets").document(user_id)
+        ts = now().isoformat()
+
+        def _evaluate(user_snap, txn_snap, wallet_snap):
+            if not user_snap.exists:
+                return None, None, None, {"awarded": False, "already_awarded": False, "credits_awarded": 0, "balance": 0, "reason": "user_not_found"}
+            u_data = user_snap.to_dict() or {}
+            w_data = wallet_snap.to_dict() if wallet_snap.exists else None
+            before_bal = int((w_data or {}).get("balance") or 0)
+
+            if txn_snap.exists or u_data.get("signup_bonus_awarded") is True:
+                return None, None, None, {"awarded": False, "already_awarded": True, "credits_awarded": 0, "balance": before_bal}
+
+            if u_data.get("signup_bonus_eligible") is not True:
+                return None, None, None, {"awarded": False, "already_awarded": False, "credits_awarded": 0, "balance": before_bal, "reason": "not_eligible"}
+
+            if bonus_credits <= 0:
+                wallet_payload = {
+                    "id": (w_data or {}).get("id") or wallet_ref.id,
+                    "user_id": user_id,
+                    "balance": before_bal,
+                    "free_credits_granted": int((w_data or {}).get("free_credits_granted") or 0),
+                    "total_used": int((w_data or {}).get("total_used") or 0),
+                    "updated_at": ts,
+                }
+                user_patch = {"signup_bonus_awarded": False, "signup_bonus_eligible": False, "wallet_balance": before_bal}
+                return wallet_payload, None, user_patch, {"awarded": False, "already_awarded": False, "credits_awarded": 0, "balance": before_bal}
+
+            after_bal = before_bal + bonus_credits
+            prev_free = int((w_data or {}).get("free_credits_granted") or 0)
+            wallet_payload = {
+                "id": (w_data or {}).get("id") or wallet_ref.id,
+                "user_id": user_id,
+                "balance": after_bal,
+                "free_credits_granted": prev_free + bonus_credits,
+                "total_used": int((w_data or {}).get("total_used") or 0),
+                "updated_at": ts,
+            }
+            txn_doc = _build_signup_bonus_tx_doc(user_id, bonus_credits, before_bal, after_bal, ts)
+            user_patch = {
+                "signup_bonus_awarded": True,
+                "signup_bonus_eligible": False,
+                "signup_bonus_amount": bonus_credits,
+                "signup_bonus_at": ts,
+                "wallet_balance": after_bal,
+            }
+            return wallet_payload, txn_doc, user_patch, {
+                "awarded": True,
+                "already_awarded": False,
+                "credits_awarded": bonus_credits,
+                "balance": after_bal,
+                "transaction_id": txn_id,
+            }
+
+        tx_factory = getattr(db, "transaction", None)
+        if callable(tx_factory):
+            try:
+                @firestore.async_transactional
+                async def _txn_exec(tx):
+                    u_snap = await user_ref.get(transaction=tx)
+                    t_snap = await txn_ref.get(transaction=tx)
+                    w_snap = await wallet_ref.get(transaction=tx)
+                    w_payload, t_doc, u_patch, result = _evaluate(u_snap, t_snap, w_snap)
+                    if w_payload is not None:
+                        tx.set(wallet_ref, w_payload, merge=True)
+                    if t_doc is not None:
+                        tx.create(txn_ref, t_doc)
+                    if u_patch is not None:
+                        tx.set(user_ref, u_patch, merge=True)
+                    return result
+
+                tx = tx_factory()
+                return await _txn_exec(tx)
+            except (TypeError, AttributeError):
+                pass
+
+        u_snap = await user_ref.get()
+        t_snap = await txn_ref.get()
+        w_snap = await wallet_ref.get()
+        w_payload, t_doc, u_patch, result = _evaluate(u_snap, t_snap, w_snap)
+        if w_payload is not None:
+            await wallet_ref.set(w_payload, merge=True)
+        if t_doc is not None:
+            await txn_ref.set(t_doc)
+        if u_patch is not None:
+            await user_ref.set(u_patch, merge=True)
+        return result
+
+
+async def _build_auth_payload(
+    user: dict,
+    *,
+    token: str,
+    refresh_token: Optional[str] = None,
+    is_new: bool = False,
+) -> dict:
+    """Attach authoritative wallet balance and one-time welcome bonus flags to auth responses."""
+    bonus_res = user.pop("_signup_bonus_result", None) if isinstance(user, dict) else None
+    pub = _public_user(user)
+    wallet_bal = None
+    total_used = 0
+    if isinstance(bonus_res, dict) and "balance" in bonus_res and bonus_res.get("awarded"):
+        wallet_bal = int(bonus_res["balance"])
+    elif db is not None and pub.get("id"):
+        try:
+            w_snap = await db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", pub["id"])).limit(1).get()
+            if w_snap:
+                w_data = w_snap[0].to_dict() or {}
+                wallet_bal = int(w_data.get("balance", 0))
+                total_used = int(w_data.get("total_used", 0))
+        except Exception:
+            pass
+    if wallet_bal is None:
+        wallet_bal = int(user.get("wallet_balance", 0)) if isinstance(user, dict) else 0
+    pub["wallet_balance"] = wallet_bal
+    pub["total_credits_used"] = total_used
+
+    awarded = bool(is_new and isinstance(bonus_res, dict) and bonus_res.get("awarded"))
+    credits_awarded = int(bonus_res.get("credits_awarded", 0)) if awarded else 0
+    welcome_msg = (
+        (WELCOME_BONUS_MESSAGE if credits_awarded == SIGNUP_BONUS_CREDITS else f"Welcome to NyaySetu Pro! You have received {credits_awarded} FREE Credits.")
+        if awarded
+        else None
+    )
+    payload = {
+        "token": token,
+        "user": pub,
+        "is_new": is_new,
+        "signup_bonus_awarded": awarded,
+        "credits_awarded": credits_awarded,
+        "welcome_message": welcome_msg,
+    }
+    if refresh_token is not None:
+        payload["refresh_token"] = refresh_token
+    return payload
+
+
 async def create_new_user(*, mobile: Optional[str] = None, email: Optional[str] = None,
                           name: Optional[str] = None, picture: Optional[str] = None,
-                          provider: str = "mobile") -> dict:
-    """Create a user + wallet with 5 free credits and a referral code.
+                          provider: str = "mobile", password_hash: Optional[str] = None,
+                          firebase_uid: Optional[str] = None, user_id: Optional[str] = None) -> dict:
+    """Create a new user + atomically award one-time 50-credit signup bonus.
 
-    IMPORTANT: absent optional identity fields (mobile/email/picture) are OMITTED
-    from the document rather than stored as null. The unique sparse indexes on
-    users.mobile / users.email index null values, so storing null for a field the
-    other provider doesn't set would make the SECOND user collide and 500.
+    IMPORTANT: absent optional identity fields (mobile/email/picture/firebase_uid)
+    are OMITTED from the document rather than stored as null so queries never collide.
     """
-    user_id = str(uuid.uuid4())
+    user_id = user_id or str(uuid.uuid4())
     code = await gen_referral_code()
     first_name, middle_name, last_name = None, None, None
     if name:
@@ -975,6 +1190,7 @@ async def create_new_user(*, mobile: Optional[str] = None, email: Optional[str] 
 
     # Newly created users must complete role & professional onboarding
     is_comp = False
+    was_deleted = await _was_identity_previously_deleted(mobile=mobile, email=email, firebase_uid=firebase_uid)
 
     user = {
         "id": user_id,
@@ -999,6 +1215,8 @@ async def create_new_user(*, mobile: Optional[str] = None, email: Optional[str] 
         "created_at": now().isoformat(),
         "profile_completed": is_comp,
         "is_profile_complete": is_comp,
+        "signup_bonus_awarded": False,
+        "signup_bonus_eligible": not was_deleted,
     }
     if mobile is not None:
         user["mobile"] = mobile
@@ -1006,28 +1224,166 @@ async def create_new_user(*, mobile: Optional[str] = None, email: Optional[str] 
         user["email"] = email
     if picture is not None:
         user["picture"] = picture
+    if password_hash is not None:
+        user["password_hash"] = password_hash
+    if firebase_uid is not None:
+        user["firebase_uid"] = firebase_uid
     is_owner = is_owner_user({"mobile": mobile, "email": email})
     user["unlimited_access"] = bool(is_owner)
     user["is_partner"] = bool(is_owner)
     user["is_owner"] = bool(is_owner)
-    __doc = user.copy()
-    __doc_id = __doc.get('id') or str(uuid.uuid4())
-    __doc['id'] = __doc_id
-    await db.collection('users').document(__doc_id).set(__doc)
-    signup_credits = await _get_setting("signup_credits")
-    if await _was_identity_previously_deleted(mobile=mobile, email=email):
-        signup_credits = 0
-    __doc = {
-        "user_id": user_id,
-        "balance": signup_credits,
-        "free_credits_granted": signup_credits,
-        "total_used": 0,
-        "updated_at": now().isoformat(),
-    }
-    __doc_id = __doc.get('id') or str(uuid.uuid4())
-    __doc['id'] = __doc_id
-    await db.collection('wallets').document(__doc_id).set(__doc)
+
+    await db.collection('users').document(user_id).set(user.copy())
+
+    if was_deleted:
+        await db.collection('wallets').document(user_id).set({
+            "id": user_id,
+            "user_id": user_id,
+            "balance": 0,
+            "free_credits_granted": 0,
+            "total_used": 0,
+            "updated_at": now().isoformat(),
+        })
+        user["wallet_balance"] = 0
+        user["_signup_bonus_result"] = {"awarded": False, "already_awarded": False, "credits_awarded": 0, "balance": 0}
+        return user
+
+    signup_credits = await _resolve_signup_credits()
+    bonus_res = await award_signup_bonus(user_id, signup_credits)
+    user["signup_bonus_awarded"] = bool(bonus_res.get("awarded"))
+    user["signup_bonus_eligible"] = False
+    user["wallet_balance"] = int(bonus_res.get("balance", 0))
+    if bonus_res.get("awarded"):
+        user["signup_bonus_amount"] = int(bonus_res.get("credits_awarded", signup_credits))
+    user["_signup_bonus_result"] = bonus_res
     return user
+
+
+async def _find_or_create_user_unlocked(
+    *,
+    mobile: Optional[str] = None,
+    email: Optional[str] = None,
+    firebase_uid: Optional[str] = None,
+    name: Optional[str] = None,
+    picture: Optional[str] = None,
+    provider: str = "mobile",
+    password_hash: Optional[str] = None,
+) -> tuple[dict, bool]:
+    """Lookup or create user atomically (caller holds _identity_signup_guard)."""
+    clean_email = email.strip().lower() if email else None
+    clean_mobile = mobile.strip() if mobile else None
+
+    user = None
+    if firebase_uid:
+        _snaps = [d async for d in db.collection('users').where(filter=firestore.FieldFilter("firebase_uid", "==", firebase_uid)).limit(1).stream()]
+        if _snaps:
+            user = _snaps[0].to_dict()
+            if user:
+                user["id"] = user.get("id") or _snaps[0].id
+    if not user and clean_email:
+        _snaps = [d async for d in db.collection('users').where(filter=firestore.FieldFilter("email", "==", clean_email)).limit(1).stream()]
+        if _snaps:
+            user = _snaps[0].to_dict()
+            if user:
+                user["id"] = user.get("id") or _snaps[0].id
+    if not user and clean_mobile:
+        _snaps = [d async for d in db.collection('users').where(filter=firestore.FieldFilter("mobile", "==", clean_mobile)).limit(1).stream()]
+        if _snaps:
+            user = _snaps[0].to_dict()
+            if user:
+                user["id"] = user.get("id") or _snaps[0].id
+
+    if user:
+        return user, False
+
+    claim_refs = []
+    target_uid = str(uuid.uuid4())
+    ts = now().isoformat()
+    for kind, val in (("firebase_uid", firebase_uid), ("email", clean_email), ("mobile", clean_mobile)):
+        marker = _identity_marker_id(kind, val)
+        if not marker:
+            continue
+        c_ref = db.collection("signup_identity_claims").document(marker)
+        if callable(getattr(c_ref, "create", None)):
+            try:
+                await c_ref.create({"user_id": target_uid, "kind": kind, "created_at": ts})
+                claim_refs.append(c_ref)
+            except Exception:
+                try:
+                    c_snap = await c_ref.get()
+                    c_data = c_snap.to_dict() if c_snap.exists else None
+                    existing_uid = (c_data or {}).get("user_id")
+                    if existing_uid:
+                        for _ in range(3):
+                            u_snap = await db.collection("users").document(existing_uid).get()
+                            if u_snap.exists:
+                                u_dict = u_snap.to_dict()
+                                if u_dict:
+                                    u_dict["id"] = u_dict.get("id") or u_snap.id
+                                    return u_dict, False
+                            await asyncio.sleep(0.05)
+                        await c_ref.set({"user_id": target_uid, "kind": kind, "created_at": ts})
+                        claim_refs.append(c_ref)
+                except Exception:
+                    pass
+
+    try:
+        new_user = await create_new_user(
+            user_id=target_uid,
+            mobile=clean_mobile,
+            email=clean_email,
+            name=name,
+            picture=picture,
+            provider=provider,
+            password_hash=password_hash,
+            firebase_uid=firebase_uid,
+        )
+        return new_user, True
+    except Exception:
+        for c_ref in claim_refs:
+            try:
+                await c_ref.delete()
+            except Exception:
+                pass
+        raise
+
+
+async def _atomic_find_or_create_user(
+    *,
+    mobile: Optional[str] = None,
+    email: Optional[str] = None,
+    firebase_uid: Optional[str] = None,
+    name: Optional[str] = None,
+    picture: Optional[str] = None,
+    provider: str = "mobile",
+    password_hash: Optional[str] = None,
+) -> tuple[dict, bool]:
+    """Concurrency-safe user lookup/creation across identical identities.
+
+    Serializes in-process concurrent requests via sorted identity locks and
+    uses Firestore atomic `create` on `signup_identity_claims` when supported so
+    concurrent requests cannot create duplicate accounts or duplicate bonuses.
+    """
+    clean_email = email.strip().lower() if email else None
+    clean_mobile = mobile.strip() if mobile else None
+    lock_keys = []
+    if firebase_uid:
+        lock_keys.append(f"fb:{firebase_uid}")
+    if clean_email:
+        lock_keys.append(f"email:{clean_email}")
+    if clean_mobile:
+        lock_keys.append(f"mobile:{clean_mobile}")
+
+    async with _identity_signup_guard(*lock_keys):
+        return await _find_or_create_user_unlocked(
+            mobile=clean_mobile,
+            email=clean_email,
+            firebase_uid=firebase_uid,
+            name=name,
+            picture=picture,
+            provider=provider,
+            password_hash=password_hash,
+        )
 
 
 REFERRAL_REWARD = 10
@@ -1098,9 +1454,12 @@ async def apply_launch_coupon(code: str, new_user: dict) -> bool:
             break
         
         if wallet_doc:
+            cur_w = wallet_doc.to_dict() or {}
+            cur_bal = int(cur_w.get("balance") or 0)
+            cur_free = int(cur_w.get("free_credits_granted") or 0)
             await wallet_doc.reference.update({
-                "balance": LAUNCH_COUPON_CREDITS,
-                "free_credits_granted": LAUNCH_COUPON_CREDITS,
+                "balance": max(cur_bal, LAUNCH_COUPON_CREDITS),
+                "free_credits_granted": max(cur_free, LAUNCH_COUPON_CREDITS),
                 "updated_at": now().isoformat(),
             })
         else:
@@ -1308,34 +1667,29 @@ async def verify_otp(req: VerifyOtpReq, request: Request = None, response: Respo
     if not rate_limit(f"otp_verify:{mobile}", 10, 60):
         raise HTTPException(429, "Too many OTP attempts. Please try again later.")
 
-    _snap = await db.collection('otps').document(mobile).get()
-    doc = _snap.to_dict() if _snap.exists else None
-    if not doc or doc.get("kind", "login") != "login":
-        raise HTTPException(400, "No OTP requested for this number or OTP expired. Please request a new OTP.")
-    if datetime.fromisoformat(doc["expires_at"]) < now():
-        await db.collection('otps').document(mobile).delete()
-        raise HTTPException(400, "OTP expired. Please request a new OTP.")
-    max_attempts = await _get_setting("otp_max_attempts")
-    if doc.get("attempts", 0) >= max_attempts:
-        await db.collection('otps').document(mobile).delete()
-        raise HTTPException(429, "Too many incorrect attempts. Please request a new OTP.")
-    if doc.get("otp") != otp:
-        await db.collection('otps').document(mobile).set({"attempts": firestore.Increment(1)}, merge=True)
-        raise HTTPException(400, "Invalid OTP")
+    async with _identity_signup_guard(f"mobile:{mobile}"):
+        _snap = await db.collection('otps').document(mobile).get()
+        doc = _snap.to_dict() if _snap.exists else None
+        if not doc or doc.get("kind", "login") != "login":
+            raise HTTPException(400, "No OTP requested for this number or OTP expired. Please request a new OTP.")
+        if datetime.fromisoformat(doc["expires_at"]) < now():
+            await db.collection('otps').document(mobile).delete()
+            raise HTTPException(400, "OTP expired. Please request a new OTP.")
+        max_attempts = await _get_setting("otp_max_attempts")
+        if doc.get("attempts", 0) >= max_attempts:
+            await db.collection('otps').document(mobile).delete()
+            raise HTTPException(429, "Too many incorrect attempts. Please request a new OTP.")
+        if doc.get("otp") != otp:
+            await db.collection('otps').document(mobile).set({"attempts": firestore.Increment(1)}, merge=True)
+            raise HTTPException(400, "Invalid OTP")
 
-    await db.collection('otps').document(mobile).delete()
+        await db.collection('otps').document(mobile).delete()
 
-    _d = [x async for x in db.collection('users').where(filter=firestore.FieldFilter('mobile', '==', mobile)).limit(1).stream()]
-    user = _d[0].to_dict() if _d else None
-    if user:
-        user["id"] = user.get("id") or _d[0].id
-    is_new = False
-    if not user:
-        is_new = True
-        user = await create_new_user(mobile=mobile, provider="mobile")
-        await apply_referral(req.referral_code, user)
-    elif user.get("active") is False:
-        raise HTTPException(403, "Account disabled. Contact support.")
+        user, is_new = await _find_or_create_user_unlocked(mobile=mobile, provider="mobile")
+        if is_new:
+            await apply_referral(req.referral_code, user)
+        elif user.get("active") is False:
+            raise HTTPException(403, "Account disabled. Contact support.")
 
     ip_address = request.client.host if request and request.client else None
     user_agent = request.headers.get("user-agent") if request else None
@@ -1353,7 +1707,7 @@ async def verify_otp(req: VerifyOtpReq, request: Request = None, response: Respo
             path="/",
         )
 
-    return {"token": token, "refresh_token": refresh_token, "user": _public_user(user), "is_new": is_new}
+    return await _build_auth_payload(user, token=token, refresh_token=refresh_token, is_new=is_new)
 
 
 # ============================================================
@@ -1373,73 +1727,72 @@ async def register(req: RegisterReq, request: Request = None, response: Response
     if not rate_limit(f"otp_verify:{mobile}", 10, 60):
         raise HTTPException(429, "Too many attempts. Please try again later.")
 
-    _snap = await db.collection('otps').document(mobile).get()
-    doc = _snap.to_dict() if _snap.exists else None
-    if not doc or doc.get("kind", "login") != "login":
-        raise HTTPException(400, "No OTP requested for this number or OTP expired. Please request a new OTP.")
-    if datetime.fromisoformat(doc["expires_at"]) < now():
-        await db.collection('otps').document(mobile).delete()
-        raise HTTPException(400, "OTP expired. Please request a new OTP.")
-    max_attempts = await _get_setting("otp_max_attempts")
-    if doc.get("attempts", 0) >= max_attempts:
-        await db.collection('otps').document(mobile).delete()
-        raise HTTPException(429, "Too many incorrect attempts. Please request a new OTP.")
-    if doc.get("otp") != req.otp.strip():
-        await db.collection('otps').document(mobile).set({"attempts": firestore.Increment(1)}, merge=True)
-        raise HTTPException(400, "Invalid OTP")
-    await db.collection('otps').document(mobile).delete()
-
-    _d = [x async for x in db.collection('users').where(filter=firestore.FieldFilter("mobile", "==", mobile)).limit(1).stream()]
-    existing_user = _d[0].to_dict() if _d else None
-    if existing_user:
-        existing_user["id"] = existing_user.get("id") or _d[0].id
-        if existing_user.get("active") is False:
-            raise HTTPException(403, "Account disabled. Contact support.")
-        # Attach password if existing user was OTP-only and lacks a password_hash
-        if not existing_user.get("password_hash") and req.password:
-            await db.collection('users').document(existing_user["id"]).set(
-                {"password_hash": hash_password(req.password)},
-                merge=True
-            )
-            existing_user["password_hash"] = True
-        ip_address = request.client.host if request and request.client else None
-        user_agent = request.headers.get("user-agent") if request else None
-        session_id, refresh_token = await create_user_session(existing_user["id"], ip_address, user_agent)
-        token = make_token(existing_user["id"], existing_user.get("token_version", 0), session_id)
-        if response:
-            response.set_cookie(
-                key="nyaysetu_refresh_token",
-                value=refresh_token,
-                httponly=True,
-                secure=True,
-                samesite="lax",
-                max_age=USER_SESSION_EXPIRY_DAYS * 86400,
-                path="/",
-            )
-        return {"token": token, "refresh_token": refresh_token, "user": _public_user(existing_user), "is_new": False}
-
     email = (req.email or "").strip().lower() or None
-    if email and (await db.collection('users').where(filter=firestore.FieldFilter("email", "==", email)).limit(1).get()):
-        raise HTTPException(400, "Email already registered")
+    async with _identity_signup_guard(f"mobile:{mobile}", f"email:{email}" if email else None):
+        _snap = await db.collection('otps').document(mobile).get()
+        doc = _snap.to_dict() if _snap.exists else None
+        if not doc or doc.get("kind", "login") != "login":
+            raise HTTPException(400, "No OTP requested for this number or OTP expired. Please request a new OTP.")
+        if datetime.fromisoformat(doc["expires_at"]) < now():
+            await db.collection('otps').document(mobile).delete()
+            raise HTTPException(400, "OTP expired. Please request a new OTP.")
+        max_attempts = await _get_setting("otp_max_attempts")
+        if doc.get("attempts", 0) >= max_attempts:
+            await db.collection('otps').document(mobile).delete()
+            raise HTTPException(429, "Too many incorrect attempts. Please request a new OTP.")
+        if doc.get("otp") != req.otp.strip():
+            await db.collection('otps').document(mobile).set({"attempts": firestore.Increment(1)}, merge=True)
+            raise HTTPException(400, "Invalid OTP")
+        await db.collection('otps').document(mobile).delete()
 
-    user = await create_new_user(
-        mobile=mobile,
-        email=email,
-        name=(req.name or "").strip() or None,
-        provider="mobile",
-    )
-    await db.collection('users').document(user["id"]).set(
-        {"password_hash": hash_password(req.password)},
-        merge=True
-    )
-    await apply_referral(req.referral_code, user)
-    _snap = await db.collection('users').document(user["id"]).get()
-    fresh = _snap.to_dict() if _snap.exists else None
+        _d = [x async for x in db.collection('users').where(filter=firestore.FieldFilter("mobile", "==", mobile)).limit(1).stream()]
+        existing_user = _d[0].to_dict() if _d else None
+        if existing_user:
+            existing_user["id"] = existing_user.get("id") or _d[0].id
+            if existing_user.get("active") is False:
+                raise HTTPException(403, "Account disabled. Contact support.")
+            # Attach password if existing user was OTP-only and lacks a password_hash
+            if not existing_user.get("password_hash") and req.password:
+                await db.collection('users').document(existing_user["id"]).set(
+                    {"password_hash": hash_password(req.password)},
+                    merge=True
+                )
+                existing_user["password_hash"] = True
+            ip_address = request.client.host if request and request.client else None
+            user_agent = request.headers.get("user-agent") if request else None
+            session_id, refresh_token = await create_user_session(existing_user["id"], ip_address, user_agent)
+            token = make_token(existing_user["id"], existing_user.get("token_version", 0), session_id)
+            if response:
+                response.set_cookie(
+                    key="nyaysetu_refresh_token",
+                    value=refresh_token,
+                    httponly=True,
+                    secure=True,
+                    samesite="lax",
+                    max_age=USER_SESSION_EXPIRY_DAYS * 86400,
+                    path="/",
+                )
+            return await _build_auth_payload(existing_user, token=token, refresh_token=refresh_token, is_new=False)
+
+        if email and (await db.collection('users').where(filter=firestore.FieldFilter("email", "==", email)).limit(1).get()):
+            raise HTTPException(400, "Email already registered")
+
+        user, is_new = await _find_or_create_user_unlocked(
+            mobile=mobile,
+            email=email,
+            name=(req.name or "").strip() or None,
+            provider="mobile",
+            password_hash=hash_password(req.password),
+        )
+        if is_new:
+            await apply_referral(req.referral_code, user)
+        elif user.get("active") is False:
+            raise HTTPException(403, "Account disabled. Contact support.")
 
     ip_address = request.client.host if request and request.client else None
     user_agent = request.headers.get("user-agent") if request else None
     session_id, refresh_token = await create_user_session(user["id"], ip_address, user_agent)
-    token = make_token(user["id"], fresh.get("token_version", 0), session_id)
+    token = make_token(user["id"], user.get("token_version", 0), session_id)
 
     if response:
         response.set_cookie(
@@ -1452,7 +1805,7 @@ async def register(req: RegisterReq, request: Request = None, response: Response
             path="/",
         )
 
-    return {"token": token, "refresh_token": refresh_token, "user": _public_user(fresh), "is_new": True}
+    return await _build_auth_payload(user, token=token, refresh_token=refresh_token, is_new=is_new)
 
 
 @api.post("/auth/login")
@@ -1501,7 +1854,7 @@ async def login(req: LoginReq, request: Request = None, response: Response = Non
             path="/",
         )
 
-    return {"token": token, "refresh_token": refresh_token, "user": _public_user(user), "is_new": False}
+    return await _build_auth_payload(user, token=token, refresh_token=refresh_token, is_new=False)
 
 
 @api.post("/auth/forgot-password")
@@ -1823,11 +2176,12 @@ async def refresh_user_token(
             path="/",
         )
 
-    return {
-        "token": access_token,
-        "refresh_token": raw_refresh,
-        "user": _public_user(user),
-    }
+    return await _build_auth_payload(
+        user,
+        token=access_token,
+        refresh_token=raw_refresh,
+        is_new=False,
+    )
 
 
 @api.post("/auth/logout")
@@ -1885,14 +2239,13 @@ async def google_session(req: GoogleSessionReq):
     if not email:
         raise HTTPException(401, "Email not provided by Google")
 
-    _d = [x async for x in db.collection('users').where(filter=firestore.FieldFilter('email', '==', email)).limit(1).stream()]
-    user = _d[0].to_dict() if _d else None
-    if user:
-        user["id"] = user.get("id") or _d[0].id
-    is_new = False
-    if not user:
-        is_new = True
-        user = await create_new_user(email=email, name=name, picture=picture, provider="google")
+    user, is_new = await _atomic_find_or_create_user(
+        email=email,
+        name=name,
+        picture=picture,
+        provider="google",
+    )
+    if is_new:
         await apply_referral(req.referral_code, user)
     elif user.get("active") is False:
         raise HTTPException(403, "Account disabled. Contact support.")
@@ -1908,7 +2261,7 @@ async def google_session(req: GoogleSessionReq):
             user.update(updates)
 
     token = make_token(user["id"], user.get("token_version", 0))
-    return {"token": token, "user": _public_user(user), "is_new": is_new}
+    return await _build_auth_payload(user, token=token, is_new=is_new)
 
 
 async def _google_token_exchange(code: str, redirect_uri: str) -> tuple:
@@ -1984,14 +2337,13 @@ async def google_code_exchange(req: GoogleCodeReq, request: Request = None, resp
     name = info.get("name")
     picture = info.get("picture")
 
-    _d = [x async for x in db.collection('users').where(filter=firestore.FieldFilter('email', '==', email)).limit(1).stream()]
-    user = _d[0].to_dict() if _d else None
-    if user:
-        user["id"] = user.get("id") or _d[0].id
-    is_new = False
-    if not user:
-        is_new = True
-        user = await create_new_user(email=email, name=name, picture=picture, provider="google")
+    user, is_new = await _atomic_find_or_create_user(
+        email=email,
+        name=name,
+        picture=picture,
+        provider="google",
+    )
+    if is_new:
         await apply_referral(req.referral_code, user)
     elif user.get("active") is False:
         raise HTTPException(403, "Account disabled. Contact support.")
@@ -2022,7 +2374,12 @@ async def google_code_exchange(req: GoogleCodeReq, request: Request = None, resp
             path="/",
         )
 
-    return {"token": token, "refresh_token": refresh_token, "user": _public_user(user), "is_new": is_new}
+    return await _build_auth_payload(
+        user,
+        token=token,
+        refresh_token=refresh_token,
+        is_new=is_new,
+    )
 
 
 # ============================================================
@@ -2147,46 +2504,31 @@ async def firebase_auth(req: FirebaseAuthReq, request: Request = None, response:
         raise HTTPException(429, "Too many login attempts. Please wait before trying again.")
     info = await verify_firebase_id_token(req.id_token)
 
-    # 1) Already linked to this Firebase UID
-    _snaps = [d async for d in db.collection('users').where(filter=firestore.FieldFilter("firebase_uid", "==", info["uid"])).limit(1).stream()]
-    user = _snaps[0].to_dict() if _snaps else None
-    if user:
-        user["id"] = user.get("id") or _snaps[0].id
-    # 2) Existing user with the verified email (only when Google verified it)
-    if not user and info["email"] and info["email_verified"]:
-        _snaps = [d async for d in db.collection('users').where(filter=firestore.FieldFilter("email", "==", info["email"])).limit(1).stream()]
-        user = _snaps[0].to_dict() if _snaps else None
-        if user:
-            user["id"] = user.get("id") or _snaps[0].id
-    # 3) Existing user with the verified phone
-    if not user and info["phone"]:
-        clean_phone = info["phone"].replace(" ", "")
-        if clean_phone.startswith("+91"):
-            clean_phone = clean_phone[3:]
-        _snaps = [d async for d in db.collection('users').where(filter=firestore.FieldFilter("mobile", "==", clean_phone)).limit(1).stream()]
-        user = _snaps[0].to_dict() if _snaps else None
-        if user:
-            user["id"] = user.get("id") or _snaps[0].id
+    verified_email = info["email"].strip().lower() if (info["email"] and info["email_verified"]) else None
+    raw_phone = info["phone"].replace(" ", "") if info["phone"] else None
+    if raw_phone and raw_phone.startswith("+91"):
+        raw_phone = raw_phone[3:]
+    valid_mobile = raw_phone if (raw_phone and len(raw_phone) == 10) else None
 
+    user = None
     is_new = False
+    if raw_phone and not valid_mobile:
+        _snaps = [d async for d in db.collection('users').where(filter=firestore.FieldFilter("mobile", "==", raw_phone)).limit(1).stream()]
+        if _snaps:
+            user = _snaps[0].to_dict()
+            if user:
+                user["id"] = user.get("id") or _snaps[0].id
     if not user:
-        is_new = True
-        mobile = None
-        if info["phone"]:
-            clean_phone = info["phone"].replace(" ", "")
-            if clean_phone.startswith("+91"):
-                clean_phone = clean_phone[3:]
-            mobile = clean_phone if len(clean_phone) == 10 else None
-        email = info["email"] if info["email_verified"] else None
-        user = await create_new_user(
-            mobile=mobile,
-            email=email,
+        user, is_new = await _atomic_find_or_create_user(
+            mobile=valid_mobile,
+            email=verified_email,
+            firebase_uid=info["uid"],
             name=info["name"],
             picture=info["picture"],
             provider="firebase",
         )
-        await db.collection('users').document(user["id"]).set({"firebase_uid": info["uid"]}, merge=True)
-        user["firebase_uid"] = info["uid"]
+
+    if is_new:
         await apply_referral(req.referral_code, user)
     elif user.get("active") is False:
         raise HTTPException(403, "Account disabled. Contact support.")
@@ -2216,7 +2558,12 @@ async def firebase_auth(req: FirebaseAuthReq, request: Request = None, response:
             path="/",
         )
 
-    return {"token": token, "refresh_token": refresh_token, "user": _public_user(user), "is_new": is_new}
+    return await _build_auth_payload(
+        user,
+        token=token,
+        refresh_token=refresh_token,
+        is_new=is_new,
+    )
 
 
 # ============================================================
@@ -2230,10 +2577,15 @@ def _identity_marker_id(kind: str, value: Optional[str]) -> Optional[str]:
     return f"{kind}_{hashlib.sha256(clean.encode('utf-8')).hexdigest()}"
 
 
-async def _was_identity_previously_deleted(*, mobile: Optional[str] = None, email: Optional[str] = None) -> bool:
+async def _was_identity_previously_deleted(
+    *,
+    mobile: Optional[str] = None,
+    email: Optional[str] = None,
+    firebase_uid: Optional[str] = None,
+) -> bool:
     if db is None:
         return False
-    for kind, val in (("mobile", mobile), ("email", email)):
+    for kind, val in (("mobile", mobile), ("email", email), ("firebase_uid", firebase_uid)):
         marker_id = _identity_marker_id(kind, val)
         if marker_id:
             try:
@@ -2284,11 +2636,14 @@ async def delete_my_account(response: Response = None, user=Depends(get_user)):
     # Record non-PII SHA-256 identity markers so re-registration cannot farm free signup credits.
     now_iso = now().isoformat()
     marker_tasks = []
-    for kind, val in (("mobile", user.get("mobile")), ("email", user.get("email"))):
+    for kind, val in (("mobile", user.get("mobile")), ("email", user.get("email")), ("firebase_uid", user.get("firebase_uid"))):
         marker_id = _identity_marker_id(kind, val)
         if marker_id:
             marker_tasks.append(
                 db.collection("deleted_account_markers").document(marker_id).set({"created_at": now_iso})
+            )
+            marker_tasks.append(
+                db.collection("signup_identity_claims").document(marker_id).delete()
             )
 
     # Strip PII fields from any coupon claims while preserving claim counts.
@@ -12013,12 +12368,34 @@ async def admin_list_settings(admin=Depends(get_admin)):
         type_str = "int" if t is int else ("list" if t is list else "str")
         items.append({
             "key": key,
-            "value": await _get_setting(key),
+            "value": (await _resolve_signup_credits()) if key == "signup_credits" else (await _get_setting(key)),
             "default": _SETTING_DEFAULTS[key],
             "description": _SETTING_DESCRIPTIONS[key],
             "type": type_str,
         })
     return items
+
+
+async def _resolve_signup_credits() -> int:
+    """Resolve new-user signup bonus credits.
+    Returns SIGNUP_BONUS_CREDITS (50) by default and automatically upgrades legacy
+    pre-v2 '5' default setting docs unless explicitly overridden by a Super Admin."""
+    if db is not None:
+        try:
+            snap = await db.collection("settings").document("signup_credits").get()
+            doc = snap.to_dict() if snap.exists else None
+            if doc is not None and "value" in doc:
+                val = doc.get("value")
+                if isinstance(val, int) and not isinstance(val, bool):
+                    if doc.get("signup_bonus_v2") or val != 5:
+                        return max(0, val)
+                    return SIGNUP_BONUS_CREDITS
+        except Exception:
+            pass
+    val = await _get_setting("signup_credits")
+    if isinstance(val, int) and not isinstance(val, bool):
+        return max(0, val)
+    return SIGNUP_BONUS_CREDITS
 
 
 @admin_api.put("/settings/{key}")
@@ -12031,7 +12408,10 @@ async def admin_update_setting(key: str, req: SettingsUpdateReq,
     if key == "default_page_size":
         value = str(value).upper()
     _validate_setting_value(key, value)
-    await db.collection('settings').document(key).set({"value": value, "updated_by": admin["id"], "updated_at": now().isoformat()})
+    payload = {"value": value, "updated_by": admin["id"], "updated_at": now().isoformat()}
+    if key == "signup_credits":
+        payload["signup_bonus_v2"] = True
+    await db.collection('settings').document(key).set(payload)
     invalidate_settings_cache(key)
     if key == "template_display_order":
         invalidate_published_templates_cache()

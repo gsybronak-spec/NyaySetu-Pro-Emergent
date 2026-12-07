@@ -109,7 +109,7 @@ class TestFlowA_NewLawyer:
         assert r.status_code == 200
         assert r.json()["mobile"] == mobile
         w = (await client.get(f"{API}/wallet", headers=h)).json()
-        assert w["balance"] == 5, f"expected 5 signup credits, got {w}"
+        assert w["balance"] == 50, f"expected 50 signup credits, got {w}"
 
 
 class TestFlowB_ClientAndCase:
