@@ -47,6 +47,7 @@ const { runCustomCourtLanguageTests } = require("./test_custom_court_language.te
 const { runCustomCaseTypeTests } = require("./test_custom_case_type.test.ts");
 const { runEnglishCourtUppercaseTests } = require("./test_english_court_uppercase.test.ts");
 const { runLegalDocsTests } = require("./test_legal_docs.test.ts");
+const { runScreenProtectionTests } = require("./test_screen_protection.test.ts");
 (async () => {
   await runDraftBulkDeleteTests();
   await runFinalUIFixesTests();
@@ -56,6 +57,7 @@ const { runLegalDocsTests } = require("./test_legal_docs.test.ts");
   runCustomCaseTypeTests();
   runEnglishCourtUppercaseTests();
   runLegalDocsTests();
+  runScreenProtectionTests();
   require("./verify_browser_behavior.js");
 })().catch((err) => {
   console.error("Test runner failed:", err);

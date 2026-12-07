@@ -104,18 +104,43 @@ export function runLegalDocsTests() {
     assert.ok(privacyEn.includes(requiredPhrase), `Privacy EN missing required disclosure: ${requiredPhrase}`);
   }
 
-  // Check mandatory Terms & Conditions disclosures
+  assert.strictEqual(LEGAL_DOCS.privacy.en.sections.length, 15, "Privacy EN must retain all 15 sections");
+  assert.strictEqual(LEGAL_DOCS.terms.en.sections.length, 19, "Terms EN must include all 19 sections");
+  assert.strictEqual(LEGAL_DOCS.refund.en.sections.length, 4, "Refund EN must retain all 4 sections");
+
+  // Check mandatory Terms & Conditions disclosures (EN + GU)
   const termsEn = flattenDocText(LEGAL_DOCS.terms.en);
+  const termsGu = flattenDocText(LEGAL_DOCS.terms.gu);
   for (const requiredPhrase of [
+    "User Responsibility for Court Submissions",
+    "solely responsible for verifying",
+    "No Court Acceptance or Outcome Guarantee",
     "No Attorney-Client Relationship",
-    "No Guarantee of Legal Outcomes",
     "Independent Legal Advice",
+    "cannot legally be excluded",
+    "Advocate Name, Identity, Credentials, and Signature Misuse",
+    "unauthorized or fraudulent use",
+    "Document Preview Screen Protection",
+    "FLAG_SECURE",
+    "does not guarantee screenshot blocking on iOS",
+    "cannot reliably prevent operating-system screenshots",
     "Razorpay",
     "India",
     "Gujarat",
     "nyaysetupro@gmail.com",
   ]) {
     assert.ok(termsEn.includes(requiredPhrase), `Terms EN missing required disclosure: ${requiredPhrase}`);
+  }
+  for (const requiredGu of [
+    "કોર્ટમાં રજૂઆત અને અધિકૃત ફાઇલિંગ માટે વપરાશકર્તાની જવાબદારી",
+    "સંપૂર્ણ જવાબદારી વપરાશકર્તાની",
+    "કોર્ટ સ્વીકૃતિ કે હુકમની કોઈ ખાતરી નહીં",
+    "એડવોકેટનું નામ, ઓળખ, સનદ અને સહીના દુરુપયોગ પર પ્રતિબંધ",
+    "દસ્તાવેજ પ્રીવ્યૂ સ્ક્રીન સુરક્ષા અને પ્લેટફોર્મની મર્યાદાઓ",
+    "FLAG_SECURE",
+    "nyaysetupro@gmail.com",
+  ]) {
+    assert.ok(termsGu.includes(requiredGu), `Terms GU missing required disclosure: ${requiredGu}`);
   }
   console.log("PASS 3: Mandatory Privacy & Terms commitments verified against codebase audit.");
 

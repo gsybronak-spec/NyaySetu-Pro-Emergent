@@ -53,6 +53,7 @@ import { resolveTemplateId } from "@/src/data/templateCatalogPairs";
 import { PlanPurchaseModal } from "@/src/components/PlanPurchaseModal";
 import { LanguageSelectModal } from "@/src/components/LanguageSelectModal";
 import { ActualPdfViewer, BlocksPaperPreview } from "@/src/components/ActualPdfViewer";
+import { ProtectedDocumentPreview } from "@/src/components/ProtectedDocumentPreview";
 import { safeBack } from "@/src/utils/navigation";
 
 type Step = "fields" | "preview" | "output";
@@ -2407,12 +2408,27 @@ export default function TemplateApplication() {
                 { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
               ]}
             >
-              <Ionicons name="eye-outline" size={16} color={colors.brandPrimary} />
-              <Text style={{ color: colors.onSurface, fontSize: 12, fontWeight: "600", flex: 1, marginLeft: 8 }}>
-                {language === "gu"
-                  ? "દસ્તાવેજ પ્રીવ્યૂ — ફોનમાં સેવ કરતા પહેલાં અરજીની બધી વિગતો તપાસો."
-                  : "Document Preview — Review your formatted application before saving to your phone."}
-              </Text>
+              <Ionicons name="shield-checkmark-outline" size={16} color={colors.brandPrimary} />
+              <View style={{ flex: 1, marginLeft: 8 }}>
+                <Text style={{ color: colors.onSurface, fontSize: 12, fontWeight: "600" }}>
+                  {language === "gu"
+                    ? "દસ્તાવેજ પ્રીવ્યૂ — ફોનમાં સેવ કરતા પહેલાં અરજીની બધી વિગતો તપાસો."
+                    : "Document Preview — Review your formatted application before saving to your phone."}
+                </Text>
+                <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
+                  {Platform.OS === "android"
+                    ? language === "gu"
+                      ? "સુરક્ષિત પ્રીવ્યૂ: સ્ક્રીનશોટ અને સ્ક્રીન રેકોર્ડિંગ પ્રતિબંધિત (FLAG_SECURE)."
+                      : "Protected Preview: Screenshots & screen recording restricted (FLAG_SECURE)."
+                    : Platform.OS === "ios"
+                    ? language === "gu"
+                      ? "રેકોર્ડિંગ અને એપ-સ્વિચર સુરક્ષા સક્રિય (iOS પર સિસ્ટમ સ્ક્રીનશોટ સંપૂર્ણપણે રોકી શકાતા નથી)."
+                      : "Capture-state & app-switcher protection active (iOS cannot block all system screenshots)."
+                    : language === "gu"
+                    ? "વોટરમાર્ક અને વિઝિબિલિટી સુરક્ષા સક્રિય (બાહ્ય OS કે કેમેરા કેપ્ચર રોકી શકાતા નથી)."
+                    : "Preview watermark & visibility guard active (external OS/camera capture cannot be blocked)."}
+                </Text>
+              </View>
             </View>
             <View
               style={[
@@ -2421,24 +2437,28 @@ export default function TemplateApplication() {
               ]}
               testID="preview-doc"
             >
-              {pdfBase64 ? (
-                <ActualPdfViewer
-                  base64={pdfBase64}
+              <ProtectedDocumentPreview active={step === "preview"} language={language} user={user}>
+                {pdfBase64 ? (
+                  <ActualPdfViewer
+                    base64={pdfBase64}
+                    blocks={blocks}
+                    loading={busy || previewLoading}
+                    language={language}
+                    isDesktop={isDesktop}
+                    borderColor={colors.border}
+                    testID="actual-pdf-viewer"
+                    disableSelection
+                  />
+                ) : (
+                  <BlocksPaperPreview
                   blocks={blocks}
-                  loading={busy || previewLoading}
                   language={language}
                   isDesktop={isDesktop}
                   borderColor={colors.border}
-                  testID="actual-pdf-viewer"
+                  disableSelection
                 />
-              ) : (
-                <BlocksPaperPreview
-                  blocks={blocks}
-                  language={language}
-                  isDesktop={isDesktop}
-                  borderColor={colors.border}
-                />
-              )}
+                )}
+              </ProtectedDocumentPreview>
             </View>
             <Pressable
               testID="edit-btn"

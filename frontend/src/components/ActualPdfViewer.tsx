@@ -19,6 +19,7 @@ interface ActualPdfViewerProps {
   isDesktop?: boolean;
   borderColor?: string;
   testID?: string;
+  disableSelection?: boolean;
 }
 
 // Global script loading state to prevent redundant script injection on Web
@@ -92,7 +93,8 @@ export const BlocksPaperPreview: React.FC<{
   language?: "gu" | "en" | string;
   isDesktop?: boolean;
   borderColor?: string;
-}> = ({ blocks, language, isDesktop = false, borderColor = "#E5E7EB" }) => {
+  disableSelection?: boolean;
+}> = ({ blocks, language, isDesktop = false, borderColor = "#E5E7EB", disableSelection = false }) => {
   if (!Array.isArray(blocks) || blocks.length === 0) {
     return null;
   }
@@ -150,7 +152,7 @@ export const BlocksPaperPreview: React.FC<{
                           ]}
                         >
                           <Text
-                            selectable
+                            selectable={!disableSelection}
                             style={[
                               styles.docText,
                               {
@@ -191,7 +193,7 @@ export const BlocksPaperPreview: React.FC<{
         return (
           <Text
             key={i}
-            selectable
+            selectable={!disableSelection}
             style={[
               styles.docText,
               {
@@ -223,6 +225,7 @@ export const ActualPdfViewer: React.FC<ActualPdfViewerProps> = ({
   isDesktop = false,
   borderColor = "#E5E7EB",
   testID,
+  disableSelection = false,
 }) => {
   const containerRef = useRef<any>(null);
   const [rendering, setRendering] = useState<boolean>(true);
@@ -326,7 +329,13 @@ export const ActualPdfViewer: React.FC<ActualPdfViewerProps> = ({
               "display: block;",
               "width: 100%;",
               "height: auto;",
+              "user-select: none;",
+              "-webkit-user-select: none;",
+              "-webkit-touch-callout: none;",
             ].join(" ");
+            if (disableSelection) {
+              pageCard.addEventListener("contextmenu", (ev) => ev.preventDefault());
+            }
 
             canvas.width = Math.floor(viewport.width * dpr);
             canvas.height = Math.floor(viewport.height * dpr);
@@ -453,7 +462,7 @@ export const ActualPdfViewer: React.FC<ActualPdfViewerProps> = ({
       )}
 
       {Platform.OS !== "web" && (!nativePages || nativePages.length === 0) && hasBlocks && (
-        <BlocksPaperPreview blocks={blocks} language={language} isDesktop={isDesktop} borderColor={borderColor} />
+        <BlocksPaperPreview blocks={blocks} language={language} isDesktop={isDesktop} borderColor={borderColor} disableSelection={disableSelection} />
       )}
 
       {Platform.OS !== "web" && (!nativePages || nativePages.length === 0) && !hasBlocks && !loading && !rendering && (

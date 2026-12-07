@@ -205,7 +205,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
             "Transport Encryption: Communications between your device, Vercel backend APIs, Google Firebase, and Razorpay occur over HTTPS/TLS.",
             "Credential & Token Protection: Account passwords are hashed using bcrypt; session refresh tokens are stored only as SHA-256 hashes; Razorpay callbacks and webhooks are verified using HMAC-SHA256 signatures.",
             "Isolated Database Access: Client applications cannot connect directly to Cloud Firestore (`firestore.rules` blocks direct client access); all data mutations pass authenticated user checks on the FastAPI backend.",
-            "Security Reality: While we maintain reasonable technical safeguards, no internet service or cloud infrastructure can be guaranteed 100% immune from security threats. You are responsible for safeguarding your password, OTP codes, logged-in devices, and any documents downloaded locally to your computer or phone.",
+            "Security Reality: While we maintain reasonable technical safeguards, no internet service or cloud infrastructure can be guaranteed 100% immune from security threats. Preview protection uses Android FLAG_SECURE where supported, iOS active recording/mirroring/app-switcher obscuring where supported (without claiming guaranteed OS screenshot blocking on iOS), and best-effort web visibility/print deterrents plus a subtle user watermark (which cannot reliably stop external OS/camera capture). You are responsible for safeguarding your password, OTP codes, logged-in devices, and any documents downloaded locally to your computer or phone.",
           ],
         },
         {
@@ -452,7 +452,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
           bullets: [
             "HTTPS/TLS દ્વારા તમામ ડેટા ટ્રાન્સફર સુરક્ષિત રહે છે; પાસવર્ડ bcrypt થી અને refresh ટોકન SHA-256 થી hash કરવામાં આવે છે.",
             "Razorpay વેરિફિકેશન HMAC-SHA256 સિગ્નેચરથી થાય છે અને સીધો ક્લાયન્ટ Firestore એક્સેસ સંપૂર્ણ બંધ છે.",
-            "મહત્વપૂર્ણ નોંધ: કોઈ પણ ઓનલાઇન સિસ્ટમ ૧૦૦% જોખમ-મુક્ત હોવાનો દાવો કરી શકાતો નથી. તમારા પાસવર્ડ, OTP અને તમારા ઉપકરણમાં ડાઉનલોડ કરેલી ફાઇલોની સુરક્ષાની જવાબદારી તમારી રહેશે.",
+            "મહત્વપૂર્ણ નોંધ: કોઈ પણ ઓનલાઇન સિસ્ટમ ૧૦૦% જોખમ-મુક્ત હોવાનો દાવો કરી શકાતો નથી. દસ્તાવેજ પ્રીવ્યૂ દરમિયાન Android માં `FLAG_SECURE`, iOS માં સપોર્ટેડ રેકોર્ડિંગ/એપ-સ્વિચર સુરક્ષા (જ્યાં સામાન્ય iOS સ્ક્રીનશોટ રોકવાની સાર્વત્રિક ખાતરી અપાતી નથી), અને વેબ પર best-effort વિઝિબિલિટી/પ્રિન્ટ નિયંત્રણો તથા વપરાશકર્તા-ઓળખ વોટરમાર્ક લાગુ કરવામાં આવે છે (જે બાહ્ય OS કે કેમેરા કેપ્ચરને સંપૂર્ણ રોકી શકતા નથી). તમારા પાસવર્ડ, OTP અને તમારા ઉપકરણમાં ડાઉનલોડ કરેલી ફાઇલોની સુરક્ષાની જવાબદારી તમારી રહેશે.",
           ],
         },
         {
@@ -597,36 +597,65 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
           ],
         },
         {
-          id: "review-accuracy",
-          heading: "6. Accuracy of User Information and Mandatory Review",
+          id: "court-submissions",
+          heading: "6. User Responsibility for Court Submissions and Official Filings",
+          paragraphs: [
+            "Every application, petition, affidavit, vakalatnama, draft, or legal document generated using NyaySetu Pro is prepared solely on the basis of the facts, selections, and instructions entered by the user.",
+          ],
           bullets: [
-            "Accuracy of Inputs: Every generated document depends directly on the names, dates, case numbers, party roles, court titles, reasons, and factual statements you enter or verify.",
-            "Mandatory Review Before Filing: You agree to carefully inspect, proofread, verify statutory citations, check court headings and party alignments, and sign or attest every generated draft before submitting it to any court, magistrate, tribunal, police station, or authority. You remain solely responsible for any document generated and filed using NyaySetu Pro.",
+            "Sole User Responsibility for Verification: Before filing, submitting, presenting, or relying upon any generated document before any court, tribunal, magistrate, police authority, government office, or other institution, the user is solely responsible for verifying its factual accuracy, completeness, legality, formatting, annexures/attachments, signatures, court fee/stamps, and suitability for the specific matter.",
+            "Responsibility for Filing & Reliance: Any act of signing, filing, presenting, serving, or relying upon a generated document is entirely the user's own responsibility.",
+            "No Court Acceptance or Outcome Guarantee: NyaySetu Pro, its owner, operator, developers, and service providers do not warrant or guarantee that any court, tribunal, or authority will accept, admit, approve, or act upon any generated document.",
+            "Drafting Assistance — Not Legal Advice or Representation: NyaySetu Pro is a software document-preparation and drafting-assistance platform, not a law firm and not a substitute for independent legal advice or professional legal representation. Users should consult a qualified, enrolled Advocate whenever legally necessary.",
+            "Statutory Carve-Out: Nothing in these Terms purports to exempt NyaySetu Pro from, or exclude or limit, any liability or statutory obligation that cannot legally be excluded or limited under applicable Indian law.",
           ],
         },
         {
           id: "no-advice",
-          heading: "7. No Attorney-Client Relationship, No Outcome Guarantee, and Independent Legal Advice",
+          heading: "7. No Attorney-Client Relationship and Independent Legal Advice",
           bullets: [
             "No Attorney-Client Relationship: Using NyaySetu Pro, submitting case details into templates, or contacting nyaysetupro@gmail.com for software support does NOT create an attorney-client relationship between you and NyaySetu Pro or its operators.",
             "No Replacement for an Advocate: NyaySetu Pro does NOT provide legal advice, legal opinions, representation, or advocacy, and does NOT replace a qualified, enrolled Advocate.",
-            "No Guarantee of Legal Outcomes: NyaySetu Pro makes NO warranty or guarantee that any application, affidavit, vakalatnama, pursis, or notice generated on the platform will be accepted for filing, admitted, or decided favorably by any court, tribunal, or public authority.",
-            "Independent Legal Advice: Non-advocate users must consult an enrolled Advocate or qualified legal professional for legal advice, statutory applicability, and representation before taking legal action.",
+            "Independent Legal Advice: Non-advocate users must consult an enrolled Advocate or qualified legal professional for legal advice, statutory applicability, and courtroom representation before initiating or responding to legal proceedings.",
+          ],
+        },
+        {
+          id: "advocate-identity-misuse",
+          heading: "8. Advocate Name, Identity, Credentials, and Signature Misuse",
+          paragraphs: [
+            "NyaySetu Pro enforces strict integrity standards regarding professional legal identities and credentials:",
+          ],
+          bullets: [
+            "Strict Prohibition Without Authorization: Users must NOT enter, display, reproduce, impersonate, or use any advocate's name, Bar Council enrolment / Sanad number, signature, seal/stamp, professional identity, or credentials without proper lawful authorization.",
+            "No False Attribution: Users must NOT create, format, or circulate documents that falsely suggest an advocate has drafted, approved, signed, represented, or authorized a document when that is not true.",
+            "Legal Consequences Under Applicable Law: Any unauthorized or fraudulent use of an advocate's identity, enrolment number, or credentials is strictly prohibited and may attract civil, disciplinary, or penal consequences under applicable Indian law.",
+            "User Responsibility for Authority & Accuracy: Any user who enters advocate names, enrolment numbers, signatures, or identity details is solely responsible for ensuring they hold valid lawful authority and permission, and bears full responsibility for all consequences arising from false, misleading, unauthorized, or fraudulent information supplied by them.",
+            "No Liability for Independent User Misuse: NyaySetu Pro and its owner/operator are not responsible for unauthorized identity, credential, or signature information independently entered by users, subject always to obligations and liabilities that cannot legally be excluded under applicable law.",
+            "Account Restriction & Lawful Cooperation: NyaySetu Pro reserves the right to restrict, suspend, or terminate accounts involved in suspected identity misuse and to cooperate with lawful orders or requests from courts, Bar Councils, or investigative authorities where appropriate.",
+          ],
+        },
+        {
+          id: "preview-protection",
+          heading: "9. Document Preview Screen Protection and Platform Limitations",
+          bullets: [
+            "Android Devices: While sensitive document previews are actively displayed, NyaySetu Pro applies Android's native `FLAG_SECURE` window flag where supported to block OS screenshots, screen recordings, and Recent Apps preview thumbnails, removing protection when you leave the preview screen.",
+            "iOS Devices: Where supported by Apple's operating system, active screen recording/mirroring capture state (`UIScreen.isCaptured` / `capturedDidChangeNotification`) and app-switcher protections are used to obscure sensitive preview content. However, ordinary system screenshots on iOS cannot be universally prevented by third-party apps, and NyaySetu Pro does not guarantee screenshot blocking on iOS.",
+            "Web & Desktop Browsers: Document previews apply best-effort tab-visibility hiding, print deterrents, selection guards, and a subtle user watermark (containing masked user identifier and timestamp, never secrets). Client-side JavaScript, CSS, or UI controls cannot reliably prevent operating-system screenshots, external capture tools, or physical cameras.",
           ],
         },
         {
           id: "payments-credits",
-          heading: "8. Credits, Plans, Payments, and Razorpay Processing",
+          heading: "10. Credits, Plans, Payments, and Razorpay Processing",
           subsections: [
             {
-              title: "8.1 Credit System and One-Time Plans",
+              title: "10.1 Credit System and One-Time Plans",
               bullets: [
                 "Credit Consumption: Each final document generation/download (PDF, DOCX, ODT, or PNG/ZIP) deducts 1 credit from your wallet (unless your account holds an active unlimited-access flag). Previewing applications or saving drafts consumes zero credits.",
                 "Current Plans: Credit packs currently offered in the app are one-time purchases in Indian Rupees (INR). NyaySetu Pro does not currently run automated recurring subscription auto-debits. Purchased unused credits stay available in your wallet without a forced expiration date.",
               ],
             },
             {
-              title: "8.2 Razorpay Payment Processing",
+              title: "10.2 Razorpay Payment Processing",
               paragraphs: [
                 "Payments are processed online through Razorpay. You agree to pay the applicable displayed plan price in INR. NyaySetu Pro never stores your card, netbanking, or UPI PIN details, and credits are issued after server-side Razorpay signature or webhook confirmation.",
               ],
@@ -635,7 +664,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
         },
         {
           id: "refunds",
-          heading: "9. Refunds, Cancellations, and Failed Transactions",
+          heading: "11. Refunds, Cancellations, and Failed Transactions",
           bullets: [
             "Automatic Credit Rollback on Generation Failure: If a technical error occurs on our server while generating your downloaded file after deducting 1 credit, that credit is automatically refunded to your NyaySetu Pro wallet.",
             "Consumed Credits: Credits already used to successfully generate and deliver a final document are non-refundable.",
@@ -648,7 +677,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
         },
         {
           id: "prohibited",
-          heading: "10. Prohibited Uses and Misuse",
+          heading: "12. Prohibited Uses and Misuse",
           paragraphs: [
             "You agree NOT to use NyaySetu Pro to:",
           ],
@@ -661,7 +690,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
         },
         {
           id: "ip-confidentiality",
-          heading: "11. Intellectual Property Rights and User Content Confidentiality",
+          heading: "13. Intellectual Property Rights and User Content Confidentiality",
           bullets: [
             "Platform Intellectual Property: All software source code, UI design, branding ('NyaySetu Pro'), layout engines, template structures, and proprietary catalogs remain the intellectual property of NyaySetu Pro. You receive a limited, non-exclusive, revocable license to use them for legitimate drafting.",
             "User Ownership & Confidentiality: You retain all rights to the factual case details, party names, notes, and custom content you enter. We treat your case records and Vault inputs as confidential in accordance with our Privacy Policy.",
@@ -669,46 +698,46 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
         },
         {
           id: "availability-thirdparty",
-          heading: "12. Service Availability, Maintenance, and Third-Party Services",
+          heading: "14. Service Availability, Maintenance, and Third-Party Services",
           paragraphs: [
             "We strive for dependable uptime on NyaySetu Pro, but temporary interruptions may occur during maintenance, updates, hosting outages, or telecom disruptions. NyaySetu Pro relies on third-party infrastructure providers (Google Firebase, Vercel, Razorpay, and SMS/Google sign-in providers) and is not responsible for independent downtime or terms changes caused solely by external providers.",
           ],
         },
         {
           id: "suspension",
-          heading: "13. Suspension and Termination of Accounts",
+          heading: "15. Suspension and Termination of Accounts",
           bullets: [
             "By You: You may stop using the service or permanently delete your account anytime from Profile → Delete Account (`/delete-account`).",
-            "By NyaySetu Pro: We reserve the right to temporarily suspend, disable, or ban accounts where we reasonably detect payment fraud, promo/referral abuse, illegal filings, impersonation, security attacks, or serious violation of these Terms.",
+            "By NyaySetu Pro: We reserve the right to temporarily suspend, disable, or ban accounts where we reasonably detect payment fraud, promo/referral abuse, illegal filings, advocate identity impersonation, security attacks, or serious violation of these Terms.",
           ],
         },
         {
           id: "liability-indemnity",
-          heading: "14. Limitation of Liability and Indemnification",
+          heading: "16. Limitation of Liability and Indemnification",
           bullets: [
-            "Limitation of Liability: To the fullest extent permitted by applicable Indian law, NyaySetu Pro and its operators shall not be liable for any indirect, incidental, consequential, punitive, or special damages, loss of briefs, missed limitation deadlines, rejected court filings, or professional disputes arising out of unreviewed drafts or user data errors. Where monetary liability cannot be excluded by law, our maximum aggregate liability for any claim related to the service shall not exceed the total INR amount paid by you to NyaySetu Pro in the preceding 12 months.",
-            "Indemnification: To the extent permitted by law, you agree to indemnify and hold harmless NyaySetu Pro from third-party claims, regulatory penalties, or losses directly arising from your unlawful use of the platform, unauthorized entry of third-party personal data, impersonation, or filing unverified documents.",
+            "Limitation of Liability: To the extent permitted by applicable Indian law — and expressly excluding any liability that cannot legally be excluded or limited under applicable law — NyaySetu Pro and its operators shall not be liable for any indirect, incidental, consequential, punitive, or special damages, loss of briefs, missed limitation deadlines, rejected court filings, or professional disputes arising out of unreviewed drafts or user data errors. Where monetary liability cannot be excluded by law, our maximum aggregate liability for any claim related to the service shall not exceed the total INR amount paid by you to NyaySetu Pro in the preceding 12 months.",
+            "Indemnification: To the extent permitted by law, you agree to indemnify and hold harmless NyaySetu Pro from third-party claims, regulatory penalties, or losses directly arising from your unlawful use of the platform, unauthorized entry of third-party personal data or advocate credentials, impersonation, or filing unverified documents.",
           ],
         },
         {
           id: "privacy-amendments",
-          heading: "15. Privacy Policy Reference and Amendments to Terms",
+          heading: "17. Privacy Policy Reference and Amendments to Terms",
           paragraphs: [
             "Your use of NyaySetu Pro is also governed by our Privacy Policy, which explains how data is collected and protected. We may update these Terms periodically by publishing the revised version with an updated 'Last Updated' date. Continued use of the platform after updated Terms take effect constitutes acceptance of the changes.",
           ],
         },
         {
           id: "governing-law",
-          heading: "16. Governing Law and Jurisdiction in India",
+          heading: "18. Governing Law and Jurisdiction in India",
           paragraphs: [
             "These Terms & Conditions and any dispute arising from or relating to NyaySetu Pro shall be governed by and construed in accordance with the laws of India, without regard to conflict-of-law principles. Subject to applicable consumer or statutory provisions, the competent courts in Gujarat, India shall have jurisdiction over disputes.",
           ],
         },
         {
           id: "contact-terms",
-          heading: "17. Grievance Redressal and Contact Details",
+          heading: "19. Grievance Redressal and Contact Details",
           paragraphs: [
-            "For questions regarding these Terms, billing disputes, failed transactions, or legal/grievance notices, contact our official support and grievance address:",
+            "For questions regarding these Terms, billing disputes, failed transactions, identity misuse reports, or legal/grievance notices, contact our official support and grievance address:",
             "Official Email: nyaysetupro@gmail.com",
           ],
           actions: [
@@ -782,26 +811,55 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
           ],
         },
         {
-          id: "review-accuracy",
-          heading: "૬. માહિતીની ચોકસાઈ અને ફરજિયાત સમીક્ષા",
+          id: "court-submissions",
+          heading: "૬. કોર્ટમાં રજૂઆત અને અધિકૃત ફાઇલિંગ માટે વપરાશકર્તાની જવાબદારી",
+          paragraphs: [
+            "NyaySetu Pro નો ઉપયોગ કરીને તૈયાર કરવામાં આવેલી દરેક અરજી, પિટિશન, સોગંદનામું, વકીલાતનામું, ડ્રાફ્ટ કે અન્ય કોઈપણ કાનૂની દસ્તાવેજ સંપૂર્ણપણે વપરાશકર્તા દ્વારા દાખલ કરવામાં આવેલી માહિતી અને સૂચનાઓના આધારે તૈયાર થાય છે.",
+          ],
           bullets: [
-            "દસ્તાવેજમાં છપાતી તમામ વિગતો તમે દાખલ કરેલા નામ, તારીખ, કેસ નંબર, કોર્ટ અને હકીકતો પર આધારિત હોય છે.",
-            "કોર્ટ કે કોઈપણ સત્તાધિકારી સમક્ષ અરજી રજૂ કરતા પહેલા દરેક શબ્દ, કલમ, કોર્ટનું નામ અને અલાઇનમેન્ટ જાતે તપાસીને સહી કરવાની સંપૂર્ણ જવાબદારી તમારી રહેશે.",
+            "ફાઇલ કરતા પહેલા સંપૂર્ણ ચકાસણીની જવાબદારી: કોઈપણ કોર્ટ, ટ્રિબ્યુનલ, મેજિસ્ટ્રેટ, પોલીસ અધિકારી, સરકારી કચેરી અથવા અન્ય સંસ્થા સમક્ષ દસ્તાવેજ રજૂ કરતા, ફાઇલ કરતા કે તેના પર આધાર રાખતા પહેલા તે દસ્તાવેજની હકીકતલક્ષી ચોકસાઈ, પૂર્ણતા, કાયદેસરતા, ફોર્મેટિંગ, જોડાણો (Attachments), સહીઓ, કોર્ટ ફી/સ્ટેમ્પ અને યોગ્યતા ચકાસવાની સંપૂર્ણ જવાબદારી વપરાશકર્તાની રહેશે.",
+            "રજૂઆત અને આધારની જવાબદારી: કોઈપણ તૈયાર દસ્તાવેજ પર સહી કરવા, તેને રજૂ કરવા, ફાઇલ કરવા કે તેનો ઉપયોગ કરવાનું કાર્ય સંપૂર્ણપણે વપરાશકર્તાની પોતાની જવાબદારી છે.",
+            "કોર્ટ સ્વીકૃતિ કે હુકમની કોઈ ખાતરી નહીં: NyaySetu Pro, તેના માલિક, સંચાલક, ડેવલપર્સ અથવા સેવા પ્રદાતાઓ કોઈ ખાતરી કે ગેરંટી આપતા નથી કે તૈયાર કરેલો દસ્તાવેજ કોઈ કોર્ટ કે સત્તાધિકારી દ્વારા સ્વીકારાશે, મંજૂર થશે કે તેના પર કાર્યવાહી થશે.",
+            "ડ્રાફ્ટિંગ સહાયક પ્લેટફોર્મ — કાનૂની સલાહ નહીં: NyaySetu Pro એ માત્ર દસ્તાવેજ તૈયાર કરવા અને ડ્રાફ્ટિંગમાં સહાય કરતું સોફ્ટવેર પ્લેટફોર્મ છે, તે સ્વતંત્ર કાનૂની સલાહ કે વ્યાવસાયિક પ્રતિનિધિત્વનો વિકલ્પ નથી. કાયદેસર રીતે જરૂરી હોય ત્યારે વપરાશકર્તાઓએ લાયકાત ધરાવતા એડવોકેટની સલાહ લેવી જોઈએ.",
+            "કાયદેસર જવાબદારી અંગે સ્પષ્ટતા: આ શરતોની કોઈપણ જોગવાઈ ભારતના લાગુ કાયદા હેઠળ જે જવાબદારી કાયદેસર રીતે બાકાત કે મર્યાદિત કરી શકાય તેમ ન હોય તેને દૂર કરતી નથી.",
           ],
         },
         {
           id: "no-advice",
-          heading: "૭. કોઈ એડવોકેટ-ક્લાયન્ટ સંબંધ નહીં, પરિણામની ખાતરી નહીં અને સ્વતંત્ર કાનૂની સલાહ",
+          heading: "૭. કોઈ એડવોકેટ-ક્લાયન્ટ સંબંધ નહીં અને સ્વતંત્ર કાનૂની સલાહ",
           bullets: [
-            "કોઈ એડવોકેટ-ક્લાયન્ટ સંબંધ નહીં: NyaySetu Pro નો ઉપયોગ કરવાથી તમારી અને પ્લેટફોર્મ વચ્ચે વકીલ અને અસીલ (Attorney-Client) નો સંબંધ બનતો નથી.",
-            "એડવોકેટનો વિકલ્પ નહીં: આ એપ કોઈ અધિકૃત એડવોકેટ કે કાનૂની નિષ્ણાતનું સ્થાન લેતી નથી.",
-            "કોર્ટ સ્વીકૃતિ કે પરિણામની કોઈ ખાતરી નહીં: પ્લેટફોર્મ પર બનેલી કોઈ અરજી, સોગંદનામું કે વકીલાતનામું કોર્ટ દ્વારા સ્વીકારાશે કે તરફેણમાં હુકમ આવશે તેની કોઈ ગેરંટી અપાતી નથી.",
-            "સ્વતંત્ર કાનૂની સલાહ: વકીલ ન હોય તેવા વપરાશકર્તાઓએ કોઈપણ કાનૂની પગલું ભરતા પહેલા લાયકાત ધરાવતા એડવોકેટની સ્વતંત્ર સલાહ અવશ્ય લેવી.",
+            "કોઈ એડવોકેટ-ક્લાયન્ટ સંબંધ નહીં: NyaySetu Pro નો ઉપયોગ કરવાથી, ટેમ્પલેટમાં કેસ વિગતો ભરવાથી અથવા સોફ્ટવેર સપોર્ટ માટે nyaysetupro@gmail.com પર સંપર્ક કરવાથી તમારી અને NyaySetu Pro અથવા તેના સંચાલકો વચ્ચે વકીલ-અસીલ (Attorney-Client) સંબંધ બનતો નથી.",
+            "એડવોકેટનો વિકલ્પ નહીં: NyaySetu Pro કોઈ કાનૂની સલાહ, કાનૂની અભિપ્રાય કે કોર્ટ પ્રતિનિધિત્વ આપતું નથી અને લાયકાત ધરાવતા એડવોકેટનું સ્થાન લેતું નથી.",
+            "સ્વતંત્ર કાનૂની સલાહ: વકીલ ન હોય તેવા વપરાશકર્તાઓએ કોઈપણ કાનૂની કાર્યવાહી કરતા પહેલા નોંધાયેલા એડવોકેટ પાસેથી સ્વતંત્ર કાનૂની સલાહ અવશ્ય લેવી.",
+          ],
+        },
+        {
+          id: "advocate-identity-misuse",
+          heading: "૮. એડવોકેટનું નામ, ઓળખ, સનદ અને સહીના દુરુપયોગ પર પ્રતિબંધ",
+          paragraphs: [
+            "કાનૂની વ્યવસાયિકોની ઓળખ અને સનદની પવિત્રતા જાળવવા માટે NyaySetu Pro કડક નિયમોનું પાલન કરે છે:",
+          ],
+          bullets: [
+            "અધિકૃત મંજૂરી વગર ઉપયોગ પર સખત પ્રતિબંધ: વપરાશકર્તાઓએ યોગ્ય કાયદેસરની મંજૂરી કે અધિકાર વગર કોઈપણ એડવોકેટનું નામ, બાર કાઉન્સિલ / સનદ નંબર, સહી, સિક્કો/મોહર, વ્યાવસાયિક ઓળખ અથવા પ્રમાણપત્રો દાખલ કરવા, દર્શાવવા, નકલ કરવા કે તેનો ઉપયોગ કરવો નહીં.",
+            "ખોટી રજૂઆત પર પ્રતિબંધ: જ્યાં હકીકતમાં એડવોકેટ દ્વારા દસ્તાવેજ તૈયાર, મંજૂર, સહી કે અધિકૃત ન થયો હોય, ત્યાં તેમનું નામ બતાવતો ખોટો દસ્તાવેજ બનાવવો કે રજૂ કરવો સખત પ્રતિબંધિત છે.",
+            "લાગુ ભારતીય કાયદા હેઠળ પરિણામો: એડવોકેટની ઓળખ કે credentials નો કોઈપણ અનધિકૃત અથવા છેતરપિંડીયુક્ત ઉપયોગ સખત પ્રતિબંધિત છે અને તે લાગુ ભારતીય કાયદા હેઠળ દીવાની, શિસ્તભંગના અથવા દંડનીય કાયદેસર પરિણામોને આકર્ષી શકે છે.",
+            "કાયદેસર અધિકારની ખાતરીની જવાબદારી: આવી વિગતો દાખલ કરનાર વપરાશકર્તા પોતે એ ખાતરી કરવા માટે જવાબદારી ધરાવે છે કે તેમની પાસે યોગ્ય કાયદેસર અધિકાર અને પરવાનગી છે; ખોટી, ગેરમાર્ગે દોરનારી કે અનધિકૃત માહિતી આપવાથી ઉદ્ભવતા તમામ પરિણામોની જવાબદારી વપરાશકર્તાની રહેશે.",
+            "સ્વતંત્ર દુરુપયોગ માટે પ્લેટફોર્મની જવાબદારી નહીં: વપરાશકર્તા દ્વારા સ્વતંત્ર રીતે દાખલ કરાયેલી અનધિકૃત ઓળખ કે સનદ વિગતો માટે NyaySetu Pro અને તેના માલિક જવાબદાર રહેશે નહીં (લાગુ કાયદા હેઠળ બાકાત ન કરી શકાય તેવી જવાબદારીઓને આધીન).",
+            "એકાઉન્ટ પ્રતિબંધ અને તપાસમાં સહકાર: NyaySetu Pro શંકાસ્પદ ઓળખ દુરુપયોગના કિસ્સામાં એકાઉન્ટ પ્રતિબંધિત કે બંધ કરવાનો અને યોગ્ય હોય ત્યાં કોર્ટ, બાર કાઉન્સિલ કે કાયદેસરની તપાસમાં સહકાર આપવાનો અધિકાર અનામત રાખે છે.",
+          ],
+        },
+        {
+          id: "preview-protection",
+          heading: "૯. દસ્તાવેજ પ્રીવ્યૂ સ્ક્રીન સુરક્ષા અને પ્લેટફોર્મની મર્યાદાઓ",
+          bullets: [
+            "Android ઉપકરણો: સંવેદનશીલ દસ્તાવેજ પ્રીવ્યૂ ખુલ્લો હોય ત્યારે Android ની `FLAG_SECURE` સુવિધા દ્વારા સ્ક્રીનશોટ, સ્ક્રીન રેકોર્ડિંગ અને Recent Apps થંબનેલ પર અવરોધ લાગુ કરવામાં આવે છે, અને પ્રીવ્યૂ છોડતા તે દૂર થાય છે.",
+            "iOS ઉપકરણો: જ્યાં Apple ઓપરેટિંગ સિસ્ટમ સપોર્ટ કરે છે ત્યાં સક્રિય સ્ક્રીન રેકોર્ડિંગ/મિરરિંગ (`UIScreen.isCaptured`) અને એપ-સ્વિચર દરમિયાન દસ્તાવેજ ઢાંકવામાં આવે છે. જોકે iOS પર સામાન્ય સિસ્ટમ સ્ક્રીનશોટ્સ તૃતીય-પક્ષ એપ્સ દ્વારા સાર્વત્રિક રીતે રોકી શકાતા નથી, અને NyaySetu Pro iOS પર સ્ક્રીનશોટ બ્લોકિંગની સંપૂર્ણ ગેરંટી આપતું નથી.",
+            "વેબ અને ડેસ્કટોપ બ્રાઉઝર્સ: ટેબ છુપાવવા, પ્રિન્ટ નિયંત્રણો, ટેક્સ્ટ પસંદગી અટકાવવા અને વપરાશકર્તા-ઓળખ વોટરમાર્ક (માસ્ક્ડ નંબર/ઈમેલ અને સમય — કોઈ પાસવર્ડ કે ટોકન નહીં) જેવા શ્રેષ્ઠ પ્રયાસો લાગુ થાય છે. બ્રાઉઝર JavaScript કે CSS દ્વારા OS-સ્તરના સ્ક્રીનશોટ્સ કે બાહ્ય કેમેરા રેકોર્ડિંગને વિશ્વસનીય રીતે રોકી શકાતા નથી.",
           ],
         },
         {
           id: "payments-credits",
-          heading: "૮. ક્રેડિટ્સ, પ્લાન્સ, પેમેન્ટ્સ અને Razorpay પ્રોસેસિંગ",
+          heading: "૧૦. ક્રેડિટ્સ, પ્લાન્સ, પેમેન્ટ્સ અને Razorpay પ્રોસેસિંગ",
           bullets: [
             "ક્રેડિટ વપરાશ: જ્યારે તમે ફાઇનલ દસ્તાવેજ (PDF/DOCX/ODT/PNG) જનરેટ અને ડાઉનલોડ કરો ત્યારે જ ૧ ક્રેડિટ કપાય છે (અનલિમિટેડ એક્સેસ સિવાય). પ્રિવ્યુ જોવામાં કે ડ્રાફ્ટ સેવ કરવામાં ક્રેડિટ કપાતી નથી.",
             "એક-વખતની ખરીદી: હાલમાં ઉપલબ્ધ પ્લાન્સ INR માં એક-વખતના (One-time) ક્રેડિટ પેક્સ છે; કોઈ આપોઆપ કપાતું રિકરિંગ સબ્સ્ક્રિપ્શન ચાલુ નથી. વણવપરાયેલી ક્રેડિટ્સ તમારા વૉલેટમાં જમા રહે છે.",
@@ -810,7 +868,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
         },
         {
           id: "refunds",
-          heading: "૯. રિફંડ, રદ કરવું (Cancellation) અને નિષ્ફળ ટ્રાન્ઝેક્શન્સ",
+          heading: "૧૧. રિફંડ, રદ કરવું (Cancellation) અને નિષ્ફળ ટ્રાન્ઝેક્શન્સ",
           bullets: [
             "ટેકનિકલ ખામીમાં ઓટો-રોલબેક: જો ક્રેડિટ કપાયા પછી સર્વરની ટેકનિકલ ખામીથી દસ્તાવેજ ડાઉનલોડ ન થાય, તો તે ક્રેડિટ આપોઆપ વૉલેટમાં પરત આવે છે.",
             "વપરાયેલી ક્રેડિટ્સ: સફળતાપૂર્વક દસ્તાવેજ ડાઉનલોડ થયા બાદ વપરાયેલી ક્રેડિટ રિફંડપાત્ર નથી.",
@@ -822,7 +880,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
         },
         {
           id: "prohibited",
-          heading: "૧૦. પ્રતિબંધિત ઉપયોગો અને દુરુપયોગ",
+          heading: "૧૨. પ્રતિબંધિત ઉપયોગો અને દુરુપયોગ",
           bullets: [
             "બનાવટી દસ્તાવેજો બનાવવા, ખોટા વકીલ બની ઓળખ આપવી કે છેતરપિંડી માટે પ્લેટફોર્મનો ઉપયોગ કરવો પ્રતિબંધિત છે.",
             "નકલી એકાઉન્ટ બનાવી ફ્રી ક્રેડિટ્સ કે રેફરલ લાભો લેવા, OTP દુરુપયોગ, બોટ્સ ચલાવવા કે API/સુરક્ષા નિયમો તોડવા સખત મનાઈ છે.",
@@ -830,7 +888,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
         },
         {
           id: "ip-confidentiality",
-          heading: "૧૧. બૌદ્ધિક સંપદા અને વપરાશકર્તાના દસ્તાવેજોની ગોપનીયતા",
+          heading: "૧૩. બૌદ્ધિક સંપદા અને વપરાશકર્તાના દસ્તાવેજોની ગોપનીયતા",
           bullets: [
             "NyaySetu Pro નો સોફ્ટવેર કોડ, ડિઝાઇન, બ્રાન્ડિંગ અને ટેમ્પલેટ સ્ટ્રક્ચર NyaySetu Pro ની બૌદ્ધિક સંપદા છે.",
             "તમે દાખલ કરેલા કેસની હકીકતો અને કન્ટેન્ટ પર તમારો અધિકાર રહે છે અને અમારી ગોપનીયતા નીતિ મુજબ તે ગોપનીય રાખવામાં આવે છે.",
@@ -838,46 +896,46 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
         },
         {
           id: "availability-thirdparty",
-          heading: "૧૨. સેવાની ઉપલબ્ધતા, જાળવણી અને તૃતીય-પક્ષ સેવાઓ",
+          heading: "૧૪. સેવાની ઉપલબ્ધતા, જાળવણી અને તૃતીય-પક્ષ સેવાઓ",
           paragraphs: [
             "મેન્ટેનન્સ, અપડેટ્સ કે બાહ્ય સર્વર/ટેલિકોમ ખામી દરમિયાન સેવામાં અસ્થાયી વિક્ષેપ આવી શકે છે. Firebase, Vercel, Razorpay કે SMS/Google જેવી બાહ્ય સેવાઓના વિક્ષેપ માટે પ્લેટફોર્મ જવાબદાર રહેશે નહીં.",
           ],
         },
         {
           id: "suspension",
-          heading: "૧૩. એકાઉન્ટનું સસ્પેન્શન અને સમાપ્તિ",
+          heading: "૧૫. એકાઉન્ટનું સસ્પેન્શન અને સમાપ્તિ",
           bullets: [
             "તમે ગમે ત્યારે Profile → Delete Account (`/delete-account`) પરથી તમારું એકાઉન્ટ બંધ કરી શકો છો.",
-            "પેમેન્ટ છેતરપિંડી, નિયમ ભંગ, ગેરકાયદેસર પ્રવૃત્તિ કે સુરક્ષા જોખમ જણાતા NyaySetu Pro કોઈ એકાઉન્ટને સસ્પેન્ડ કે બ્લોક કરી શકે છે.",
+            "પેમેન્ટ છેતરપિંડી, નિયમ ભંગ, ગેરકાયદેસર પ્રવૃત્તિ, એડવોકેટ ઓળખ દુરુપયોગ કે સુરક્ષા જોખમ જણાતા NyaySetu Pro કોઈ એકાઉન્ટને સસ્પેન્ડ કે બ્લોક કરી શકે છે.",
           ],
         },
         {
           id: "liability-indemnity",
-          heading: "૧૪. જવાબદારીની મર્યાદા અને ક્ષતિપૂર્તિ (Indemnification)",
+          heading: "૧૬. જવાબદારીની મર્યાદા અને ક્ષતિપૂર્તિ (Indemnification)",
           bullets: [
-            "કાયદા દ્વારા માન્ય મર્યાદા સુધી, ચકાસણી વગર ફાઇલ કરેલા દસ્તાવેજો, સમયમર્યાદા ચૂકી જવી કે વપરાશકર્તાની ડેટા ભૂલોથી થતા કોઈપણ આડકતરા કે પરિણામલક્ષી નુકસાન માટે NyaySetu Pro જવાબદાર રહેશે નહીં. કોઈપણ કાયદેસર દાવામાં કુલ જવાબદારી છેલ્લા ૧૨ મહિનામાં તમે ચૂકવેલી રકમ સુધી જ મર્યાદિત રહેશે.",
-            "પ્લેટફોર્મના ગેરકાયદેસર ઉપયોગ, અનધિકૃત ડેટા એન્ટ્રી કે ખોટી ઓળખથી થતા કોઈપણ દાવા કે નુકસાન સામે NyaySetu Pro ને ક્ષતિપૂર્તિ આપવા વપરાશકર્તા બંધાયેલા રહેશે.",
+            "લાગુ ભારતીય કાયદા હેઠળ માન્ય મર્યાદા સુધી — અને કાયદેસર રીતે બાકાત ન કરી શકાય તેવી જવાબદારીઓને સ્પષ્ટપણે જાળવી રાખીને — ચકાસણી વગર ફાઇલ કરેલા દસ્તાવેજો, સમયમર્યાદા ચૂકી જવી કે વપરાશકર્તાની ડેટા ભૂલોથી થતા આડકતરા કે પરિણામલક્ષી નુકસાન માટે NyaySetu Pro જવાબદાર રહેશે નહીં. જ્યાં કાયદેસર રીતે મર્યાદા શક્ય હોય ત્યાં કુલ જવાબદારી છેલ્લા ૧૨ મહિનામાં તમે ચૂકવેલી રકમ સુધી મર્યાદિત રહેશે.",
+            "પ્લેટફોર્મના ગેરકાયદેસર ઉપયોગ, અનધિકૃત ડેટા/સનદ એન્ટ્રી કે ખોટી ઓળખથી થતા કોઈપણ દાવા કે નુકસાન સામે NyaySetu Pro ને ક્ષતિપૂર્તિ આપવા વપરાશકર્તા બંધાયેલા રહેશે.",
           ],
         },
         {
           id: "privacy-amendments",
-          heading: "૧૫. ગોપનીયતા નીતિનો સંદર્ભ અને શરતોમાં સુધારા",
+          heading: "૧૭. ગોપનીયતા નીતિનો સંદર્ભ અને શરતોમાં સુધારા",
           paragraphs: [
             "ડેટા સુરક્ષા માટે અમારી ગોપનીયતા નીતિ લાગુ પડે છે. અમે આ શરતોમાં સમયાંતરે સુધારા કરી શકીએ છીએ; અપડેટ પછી ઉપયોગ ચાલુ રાખવાથી નવી શરતો સ્વીકારાયેલી ગણાશે.",
           ],
         },
         {
           id: "governing-law",
-          heading: "૧૬. ભારતમાં લાગુ કાયદો અને ન્યાયક્ષેત્ર",
+          heading: "૧૮. ભારતમાં લાગુ કાયદો અને ન્યાયક્ષેત્ર",
           paragraphs: [
             "આ નિયમો અને શરતો ભારતના કાયદા હેઠળ સંચાલિત રહેશે અને કોઈપણ વિવાદ ભારતનાં ગુજરાત રાજ્યની સક્ષમ અદાલતોના ન્યાયક્ષેત્રને આધીન રહેશે.",
           ],
         },
         {
           id: "contact-terms",
-          heading: "૧૭. ફરિયાદ નિવારણ અને સંપર્ક વિગતો",
+          heading: "૧૯. ફરિયાદ નિવારણ અને સંપર્ક વિગતો",
           paragraphs: [
-            "શરતો, બિલિંગ, નિષ્ફળ પેમેન્ટ અથવા ફરિયાદ અંગે સંપર્ક માટે સત્તાવાર ઈમેલ:",
+            "શરતો, બિલિંગ, નિષ્ફળ પેમેન્ટ, ઓળખ દુરુપયોગની ફરિયાદ અથવા કાયદેસર સંપર્ક માટે સત્તાવાર ઈમેલ:",
             "સત્તાવાર ઈમેલ: nyaysetupro@gmail.com",
           ],
           actions: [
