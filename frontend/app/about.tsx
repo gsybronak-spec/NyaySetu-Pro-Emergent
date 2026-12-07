@@ -1,5 +1,5 @@
 import React from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -10,6 +10,7 @@ import { useAppLanguage } from "@/src/context/AppLanguageContext";
 import { Radius, Spacing } from "@/src/theme/tokens";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { safeBack } from "@/src/utils/navigation";
+import { OFFICIAL_SUPPORT_EMAIL } from "@/src/data/legalDocs";
 
 export default function AboutScreen() {
   const { colors, isDark } = useTheme();
@@ -136,6 +137,28 @@ export default function AboutScreen() {
             <Ionicons name="refresh-outline" size={18} color={colors.onSurface} />
             <Text style={[styles.linkText, { color: colors.onSurface }]}>{ui("Refund Policy", "રિફંડ નીતિ")}</Text>
             <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+          </Pressable>
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+          <Pressable
+            testID="about-link-support-email"
+            onPress={() =>
+              Linking.openURL(`mailto:${OFFICIAL_SUPPORT_EMAIL}?subject=NyaySetu%20Pro%20Support%20%26%20Grievance`).catch(() => {
+                Alert.alert(ui("Official Contact", "સત્તાવાર સંપર્ક"), OFFICIAL_SUPPORT_EMAIL);
+              })
+            }
+            accessibilityRole="link"
+            style={styles.linkRow}
+          >
+            <Ionicons name="mail-outline" size={18} color={colors.brandPrimary} />
+            <View style={{ flex: 1, marginLeft: Spacing.md }}>
+              <Text style={{ color: colors.onSurface, fontSize: 14, fontWeight: "600" }}>
+                {ui("Support & Grievance Email", "સપોર્ટ અને ફરિયાદ ઈમેલ")}
+              </Text>
+              <Text style={{ color: colors.brandPrimary, fontSize: 12.5, fontWeight: "700", marginTop: 1 }}>
+                {OFFICIAL_SUPPORT_EMAIL}
+              </Text>
+            </View>
+            <Ionicons name="open-outline" size={16} color={colors.muted} />
           </Pressable>
         </View>
 

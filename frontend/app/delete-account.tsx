@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
@@ -12,6 +12,7 @@ import { KeyboardAwareScrollView } from "@/src/components/KeyboardAwareScrollVie
 import { Radius, Spacing } from "@/src/theme/tokens";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { safeBack } from "@/src/utils/navigation";
+import { OFFICIAL_SUPPORT_EMAIL } from "@/src/data/legalDocs";
 
 export default function DeleteAccountScreen() {
   const { colors } = useTheme();
@@ -138,10 +139,25 @@ export default function DeleteAccountScreen() {
               </Text>
               <Text style={[styles.body, { color: colors.onSurfaceSecondary }]}>
                 {ui(
-                  "1. Sign in to NyaySetu Pro with your registered mobile number or email.\n2. Open Profile → Delete Account, type DELETE, and confirm for immediate deletion.\n\nIf you cannot access your account, email support@nyaysetupro.in from your registered email address or share your registered mobile number; we will verify ownership and delete your account within 7 days.",
-                  "૧. તમારા રજિસ્ટર્ડ મોબાઇલ નંબર અથવા ઈમેલથી NyaySetu Pro માં સાઇન ઇન કરો.\n૨. પ્રોફાઇલ → એકાઉન્ટ કાઢી નાખો ખોલો, DELETE લખો અને કન્ફર્મ કરો.\n\nજો તમે લૉગિન ન કરી શકો તો support@nyaysetupro.in પર ઈમેલ કરો."
+                  `1. Sign in to NyaySetu Pro with your registered mobile number or email.\n2. Open Profile → Delete Account, type DELETE, and confirm for immediate deletion.\n\nIf you cannot access your account, email ${OFFICIAL_SUPPORT_EMAIL} from your registered email address or share your registered mobile number; we will verify ownership and delete your account within 7 days.`,
+                  `૧. તમારા રજિસ્ટર્ડ મોબાઇલ નંબર અથવા ઈમેલથી NyaySetu Pro માં સાઇન ઇન કરો.\n૨. પ્રોફાઇલ → એકાઉન્ટ કાઢી નાખો ખોલો, DELETE લખો અને કન્ફર્મ કરો.\n\nજો તમે લૉગિન ન કરી શકો તો ${OFFICIAL_SUPPORT_EMAIL} પર ઈમેલ કરો.`
                 )}
               </Text>
+              <Pressable
+                testID="delete-account-email-link"
+                onPress={() =>
+                  Linking.openURL(`mailto:${OFFICIAL_SUPPORT_EMAIL}?subject=NyaySetu%20Pro%20Account%20Deletion%20Request`).catch(() => {
+                    Alert.alert(ui("Contact Support", "સહાય સંપર્ક"), OFFICIAL_SUPPORT_EMAIL);
+                  })
+                }
+                accessibilityRole="link"
+                style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: Spacing.sm }}
+              >
+                <Ionicons name="mail-outline" size={16} color={colors.brandPrimary} />
+                <Text style={{ color: colors.brandPrimary, fontSize: 13.5, fontWeight: "700", textDecorationLine: "underline" }}>
+                  {OFFICIAL_SUPPORT_EMAIL}
+                </Text>
+              </Pressable>
               <View style={{ marginTop: Spacing.lg }}>
                 <Button
                   testID="delete-account-login-btn"

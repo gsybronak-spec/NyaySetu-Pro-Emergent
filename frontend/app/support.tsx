@@ -9,6 +9,7 @@ import { useAppLanguage } from "@/src/context/AppLanguageContext";
 import { Radius, Spacing } from "@/src/theme/tokens";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { safeBack } from "@/src/utils/navigation";
+import { OFFICIAL_SUPPORT_EMAIL } from "@/src/data/legalDocs";
 
 export default function SupportScreen() {
   const { colors, isDark } = useTheme();
@@ -16,18 +17,16 @@ export default function SupportScreen() {
   const { isDesktop } = useResponsive();
 
   const handleEmail = () => {
-    const url = "mailto:support@nyaysetupro.in?subject=NyaySetu%20Pro%20Support%20Request";
-    Linking.canOpenURL(url)
-      .then((supported) => {
-        if (supported) {
-          Linking.openURL(url);
-        } else {
-          Alert.alert(ui("Contact Support", "સહાય સંપર્ક"), ui("Please send an email to: support@nyaysetupro.in", "કૃપા કરીને આ ઈમેલ પર સંપર્ક કરો: support@nyaysetupro.in"));
-        }
-      })
-      .catch(() => {
-        Alert.alert(ui("Contact Support", "સહાય સંપર્ક"), ui("Please send an email to: support@nyaysetupro.in", "કૃપા કરીને આ ઈમેલ પર સંપર્ક કરો: support@nyaysetupro.in"));
-      });
+    const url = `mailto:${OFFICIAL_SUPPORT_EMAIL}?subject=NyaySetu%20Pro%20Support%20Request`;
+    Linking.openURL(url).catch(() => {
+      Alert.alert(
+        ui("Contact Support", "સહાય સંપર્ક"),
+        ui(
+          `Please send an email to: ${OFFICIAL_SUPPORT_EMAIL}`,
+          `કૃપા કરીને આ ઈમેલ પર સંપર્ક કરો: ${OFFICIAL_SUPPORT_EMAIL}`
+        )
+      );
+    });
   };
 
   const handleBack = () => safeBack("/(tabs)/profile");
@@ -99,10 +98,10 @@ export default function SupportScreen() {
           <View style={{ flex: 1, marginLeft: Spacing.md }}>
             <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 15 }}>{ui("Email Support", "ઈમેલ સપોર્ટ")}</Text>
             <Text style={{ color: colors.brandPrimary, fontSize: 14, fontWeight: "600", marginTop: 2 }}>
-              support@nyaysetupro.in
+              {OFFICIAL_SUPPORT_EMAIL}
             </Text>
             <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>
-              {ui("Tap to compose email — Average response under 2 hours", "ઈમેલ મોકલવા ટૅપ કરો — સરેરાશ ૨ કલાકમાં જવાબ")}
+              {ui("Tap to compose email — Support & Grievance Desk", "ઈમેલ મોકલવા ટૅપ કરો — સપોર્ટ અને ફરિયાદ વિભાગ")}
             </Text>
           </View>
           <Ionicons name="open-outline" size={20} color={colors.muted} />
@@ -132,6 +131,23 @@ export default function SupportScreen() {
           ))}
         </View>
 
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: Spacing.md, marginTop: Spacing.xl }}>
+          <Pressable onPress={() => router.push("/legal/privacy" as any)}>
+            <Text style={{ color: colors.brandPrimary, fontSize: 12.5, fontWeight: "600", textDecorationLine: "underline" }}>
+              {ui("Privacy Policy", "ગોપનીયતા નીતિ")}
+            </Text>
+          </Pressable>
+          <Pressable onPress={() => router.push("/legal/terms" as any)}>
+            <Text style={{ color: colors.brandPrimary, fontSize: 12.5, fontWeight: "600", textDecorationLine: "underline" }}>
+              {ui("Terms & Conditions", "નિયમો અને શરતો")}
+            </Text>
+          </Pressable>
+          <Pressable onPress={() => router.push("/legal/refund" as any)}>
+            <Text style={{ color: colors.brandPrimary, fontSize: 12.5, fontWeight: "600", textDecorationLine: "underline" }}>
+              {ui("Refund Policy", "રિફંડ નીતિ")}
+            </Text>
+          </Pressable>
+        </View>
         <View style={{ height: Spacing.xxl }} />
       </ScrollView>
     </SafeAreaView>

@@ -8,6 +8,7 @@ import { router } from "expo-router";
 import { Button } from "@/src/components/Button";
 import { Field } from "@/src/components/Field";
 import { KeyboardAwareScrollView } from "@/src/components/KeyboardAwareScrollView";
+import { AuthLegalFooter } from "@/src/components/AuthLegalFooter";
 import { useAuth } from "@/src/context/AuthContext";
 import { api } from "@/src/api/client";
 import {
@@ -280,6 +281,8 @@ export default function Signup() {
                 Already have an account? <Text style={{ color: "#C5A059", fontWeight: "700" }}>Login</Text>
               </Text>
             </Pressable>
+
+            <AuthLegalFooter prefix="By creating an account, you agree to our" />
           </View>
         </KeyboardAwareScrollView>
       </KeyboardAvoidingView>

@@ -12,6 +12,7 @@ import { useGoogleAuth } from "@/src/hooks/useGoogleAuth";
 import { Radius, Spacing } from "@/src/theme/tokens";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { KeyboardAwareScrollView } from "@/src/components/KeyboardAwareScrollView";
+import { AuthLegalFooter } from "@/src/components/AuthLegalFooter";
 import { storage } from "@/src/utils/storage";
 import {
   destroyFirebaseRecaptcha,
@@ -367,7 +368,7 @@ export default function Login() {
               </Text>
             </Pressable>
 
-            <Text style={styles.hint}>By continuing, you agree to our Terms and Privacy Policy.</Text>
+            <AuthLegalFooter />
           </View>
         </KeyboardAwareScrollView>
         {/* The invisible Firebase reCAPTCHA widget renders inside the
@@ -436,5 +437,4 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
     lineHeight: 18,
   },
-  hint: { color: "#A6B1C2", fontSize: 11, textAlign: "center", marginTop: Spacing.lg },
 });
