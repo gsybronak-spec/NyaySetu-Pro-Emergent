@@ -1,25 +1,71 @@
-import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 
 import { Button } from "@/src/components/Button";
 import { Field } from "@/src/components/Field";
 import { KeyboardAwareScrollView } from "@/src/components/KeyboardAwareScrollView";
+import { ResendOtpRow } from "@/src/components/ResendOtpRow";
 import { useAuth } from "@/src/context/AuthContext";
 import {
+  destroyFirebaseRecaptcha,
   firebaseConfirmPhoneOtp,
+  firebaseSendPhoneOtp,
   getPendingPhoneConfirmation,
+  isFirebaseConfigured,
+  mapPhoneOtpError,
 } from "@/src/hooks/useFirebaseAuth";
+import { useResendCooldown } from "@/src/hooks/useResendCooldown";
 import { Spacing } from "@/src/theme/tokens";
 import { storage } from "@/src/utils/storage";
 
 export default function Otp() {
   const { mobile, referral, firebase } = useLocalSearchParams<{ mobile: string; referral?: string; firebase?: string }>();
-  const { verifyOtp, firebaseExchange, loading } = useAuth();
+  const { verifyOtp, signInOtp, firebaseExchange, loading } = useAuth();
   const [otp, setOtp] = useState("");
   const [err, setErr] = useState<string>();
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendMsg, setResendMsg] = useState<string>();
+  const recaptchaAnchorRef = useRef<View | null>(null);
+  const { cooldown, startCooldown } = useResendCooldown(60);
+
+  useEffect(() => {
+    startCooldown(60);
+    return () => destroyFirebaseRecaptcha();
+  }, [startCooldown]);
+
+  const resend = async () => {
+    if (resendBusy || cooldown > 0) return;
+    const cleanMobile = String(mobile || "").trim();
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      setErr("Invalid mobile number. Please go back and try again.");
+      return;
+    }
+    setErr(undefined);
+    setResendMsg(undefined);
+    setResendBusy(true);
+    try {
+      if (firebase === "1" && isFirebaseConfigured() && (Platform.OS !== "web" || recaptchaAnchorRef.current)) {
+        await firebaseSendPhoneOtp(
+          cleanMobile,
+          Platform.OS === "web" ? (recaptchaAnchorRef.current as any) : null,
+          true
+        );
+      } else {
+        await signInOtp(cleanMobile);
+      }
+      setOtp("");
+      startCooldown(60);
+      setResendMsg(`A new OTP has been sent to +91 ${cleanMobile}`);
+    } catch (e: any) {
+      setErr(mapPhoneOtpError(e, "Could not resend OTP. Please try again."));
+    } finally {
+      setResendBusy(false);
+    }
+  };
 
   const submit = async () => {
     setErr(undefined);
@@ -83,6 +129,15 @@ export default function Otp() {
               error={err}
             />
             <Button testID="otp-verify-button" title="Verify & Continue" loading={loading} onPress={submit} />
+            <ResendOtpRow
+              testIdPrefix="otp"
+              cooldown={cooldown}
+              busy={resendBusy}
+              sentMessage={resendMsg}
+              onResend={resend}
+              onChangeNumber={() => router.back()}
+            />
+            <View ref={recaptchaAnchorRef as any} style={styles.recaptchaAnchor} collapsable={false} />
             {/* Dev-only hint for the legacy NyaySetu OTP path — never shown when
                 the OTP comes from Firebase SMS. */}
             {firebase !== "1" && <Text style={styles.hint}>For testing use OTP: 123456</Text>}
@@ -115,4 +170,5 @@ const styles = StyleSheet.create({
     borderColor: "rgba(197,160,89,0.15)",
   },
   hint: { color: "#C5A059", fontSize: 12, textAlign: "center", marginTop: Spacing.md },
+  recaptchaAnchor: { position: "absolute", left: -9999, top: -9999, width: 1, height: 1, opacity: 0, overflow: "hidden", pointerEvents: "none" },
 });

@@ -9,6 +9,7 @@ import { Button } from "@/src/components/Button";
 import { Field } from "@/src/components/Field";
 import { KeyboardAwareScrollView } from "@/src/components/KeyboardAwareScrollView";
 import { AuthLegalFooter } from "@/src/components/AuthLegalFooter";
+import { ResendOtpRow } from "@/src/components/ResendOtpRow";
 import { useAuth } from "@/src/context/AuthContext";
 import { api } from "@/src/api/client";
 import {
@@ -17,7 +18,9 @@ import {
   firebaseSendPhoneOtp,
   getPendingPhoneConfirmation,
   isFirebaseConfigured,
+  mapPhoneOtpError,
 } from "@/src/hooks/useFirebaseAuth";
+import { useResendCooldown } from "@/src/hooks/useResendCooldown";
 import { Spacing } from "@/src/theme/tokens";
 
 export default function Signup() {
@@ -46,6 +49,8 @@ export default function Signup() {
   const [otpBusy, setOtpBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [otpErr, setOtpErr] = useState<string>();
+  const [resendMsg, setResendMsg] = useState<string>();
+  const { cooldown, startCooldown, resetCooldown } = useResendCooldown(60);
 
   const validateBasics = (): string | undefined => {
     if (!mobile.trim()) return "Enter your mobile number";
@@ -56,8 +61,10 @@ export default function Signup() {
     return undefined;
   };
 
-  const sendOtp = async () => {
+  const sendOtp = async (isResend = false) => {
+    if (otpBusy || (isResend && cooldown > 0)) return;
     setErr(undefined);
+    setResendMsg(undefined);
     const v = validateBasics();
     if (v) {
       setErr(v);
@@ -66,33 +73,36 @@ export default function Signup() {
     setOtpBusy(true);
     try {
       // Firebase Phone Auth sends the SMS and verifies the OTP (invisible
-      // reCAPTCHA on web; native Firebase Auth on Android/iOS). When Firebase
-      // is not configured (local dev / tests) we fall back cleanly.
+      // reCAPTCHA on web; native Firebase Auth / Play Integrity on Android/iOS).
+      // When Firebase is not configured (local dev / tests) we fall back cleanly.
+      const cleanMobile = mobile.trim();
       if (isFirebaseConfigured() && (Platform.OS !== "web" || recaptchaAnchorRef.current)) {
-        await firebaseSendPhoneOtp(mobile.trim(), Platform.OS === "web" ? (recaptchaAnchorRef.current as any) : null);
+        await firebaseSendPhoneOtp(
+          cleanMobile,
+          Platform.OS === "web" ? (recaptchaAnchorRef.current as any) : null,
+          isResend
+        );
         setUsedFirebase(true);
       } else {
         setUsedFirebase(false);
-        await api.sendOtp(mobile.trim());
+        await api.sendOtp(cleanMobile);
       }
       setOtpSent(true);
       setOtpErr(undefined);
+      startCooldown(60);
+      if (isResend) {
+        setOtp("");
+        setResendMsg(`A new OTP has been sent to +91 ${cleanMobile}`);
+      }
     } catch (e: any) {
-      // Map known Firebase phone-auth failures to safe, accurate messages —
-      // never leak raw SDK text. SMS delivery itself depends on the Firebase
-      // project's SMS region/billing config (an external setting).
-      const code = e?.code as string | undefined;
-      const msg = (e?.message || "");
-      if (code === "auth/operation-not-allowed" || code === "auth/unauthorized-continue-uri") {
-        setErr("SMS OTP is temporarily unavailable for this region. Please try again later or use password login.");
-      } else if (code === "auth/too-many-requests") {
-        setErr("Too many OTP requests. Please wait a minute and try again.");
-      } else if (code === "auth/invalid-phone-number") {
-        setErr("Enter a valid 10-digit mobile number.");
-      } else if (code === "auth/captcha-check-failed" || msg.includes("Hostname match not found")) {
-        setErr("Firebase domain authorization is required for nyaysetupro.in in Firebase Console. Please add nyaysetupro.in to Authorized Domains.");
+      const msg = mapPhoneOtpError(
+        e,
+        isResend ? "Could not resend OTP. Please try again." : "Could not send OTP. Please try again."
+      );
+      if (isResend) {
+        setOtpErr(msg);
       } else {
-        setErr(e?.message || "Could not send OTP. Please try again.");
+        setErr(msg);
       }
     } finally {
       setOtpBusy(false);
@@ -250,12 +260,7 @@ export default function Signup() {
             )}
 
             {!otpSent ? (
-              <View>
-                <Button testID="signup-send-otp-button" title="Send OTP" loading={otpBusy} onPress={sendOtp} />
-                {/* Empty off-screen anchor for Firebase's INVISIBLE reCAPTCHA — no
-                    visible CAPTCHA of any kind on the signup page. */}
-                <View ref={recaptchaAnchorRef as any} style={styles.recaptchaAnchor} collapsable={false} />
-              </View>
+              <Button testID="signup-send-otp-button" title="Send OTP" loading={otpBusy} onPress={() => sendOtp(false)} />
             ) : (
               <>
                 <Text style={styles.otpNote}>
@@ -273,8 +278,26 @@ export default function Signup() {
                   error={otpErr}
                 />
                 <Button testID="signup-create-button" title="Create Account" loading={loading} onPress={createAccount} />
+                <ResendOtpRow
+                  testIdPrefix="signup"
+                  cooldown={cooldown}
+                  busy={otpBusy}
+                  sentMessage={resendMsg}
+                  onResend={() => sendOtp(true)}
+                  onChangeNumber={() => {
+                    setOtpSent(false);
+                    setOtp("");
+                    setOtpErr(undefined);
+                    setResendMsg(undefined);
+                    resetCooldown();
+                  }}
+                />
               </>
             )}
+
+            {/* Empty off-screen anchor for Firebase's INVISIBLE reCAPTCHA (kept mounted
+                across both initial send and resend) — no visible CAPTCHA UI. */}
+            <View ref={recaptchaAnchorRef as any} style={styles.recaptchaAnchor} collapsable={false} />
 
             <Pressable testID="signup-back-login" onPress={() => router.replace("/(auth)/login")} style={{ marginTop: Spacing.lg, alignItems: "center" }}>
               <Text style={{ color: "#A6B1C2", fontSize: 13 }}>

@@ -49,6 +49,7 @@ const { runEnglishCourtUppercaseTests } = require("./test_english_court_uppercas
 const { runLegalDocsTests } = require("./test_legal_docs.test.ts");
 const { runScreenProtectionTests } = require("./test_screen_protection.test.ts");
 const { runSignupBonusFrontendTests } = require("./test_signup_bonus.test.ts");
+const { runResendOtpTests } = require("./test_resend_otp.test.ts");
 (async () => {
   await runDraftBulkDeleteTests();
   await runFinalUIFixesTests();
@@ -60,6 +61,7 @@ const { runSignupBonusFrontendTests } = require("./test_signup_bonus.test.ts");
   runLegalDocsTests();
   runScreenProtectionTests();
   runSignupBonusFrontendTests();
+  runResendOtpTests();
   require("./verify_browser_behavior.js");
 })().catch((err) => {
   console.error("Test runner failed:", err);

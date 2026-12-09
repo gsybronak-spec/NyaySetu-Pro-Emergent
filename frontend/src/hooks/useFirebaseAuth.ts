@@ -183,13 +183,18 @@ export function getOrCreateRecaptchaVerifier(
 
 export async function firebaseSendPhoneOtp(
   mobile10: string,
-  verifierElement: HTMLElement | string | null
+  verifierElement: HTMLElement | string | null,
+  forceResend = false
 ): Promise<any | null> {
   if (Platform.OS === 'web') {
     const auth = getFirebaseAuth();
     if (!auth) return null;
 
-    let verifier = getOrCreateRecaptchaVerifier(verifierElement);
+    if (forceResend) {
+      clearActiveVerifier();
+    }
+
+    const verifier = getOrCreateRecaptchaVerifier(verifierElement);
     if (!verifier) {
       throw new Error('Could not initialize reCAPTCHA verifier. Please try again.');
     }
@@ -226,10 +231,47 @@ export async function firebaseSendPhoneOtp(
   } else {
     const auth = getNativeAuth();
     if (!auth) return null;
-    const result = await callNativeAuth('signInWithPhoneNumber', auth, `+91${mobile10}`);
+    // Use auth.signInWithPhoneNumber(phone, forceResend) directly so RNFB's
+    // mForceResendingToken is preserved on native resend requests.
+    const result =
+      typeof auth.signInWithPhoneNumber === 'function'
+        ? await auth.signInWithPhoneNumber(`+91${mobile10}`, Boolean(forceResend))
+        : await callNativeAuth('signInWithPhoneNumber', auth, `+91${mobile10}`);
     pendingConfirmation = result;
     return result;
   }
+}
+
+export function mapPhoneOtpError(
+  e: any,
+  fallback = 'Could not send OTP. Please try again.'
+): string {
+  const code = e?.code as string | undefined;
+  const rawMsg = typeof e?.message === 'string' ? e.message : '';
+  const msg = rawMsg.toLowerCase();
+  if (code === 'auth/operation-not-allowed' || code === 'auth/unauthorized-continue-uri') {
+    return 'SMS OTP is temporarily unavailable for this region. Please try again later or use password login.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Too many OTP requests. Please wait a minute and try again.';
+  }
+  if (code === 'auth/invalid-phone-number') {
+    return 'Enter a valid 10-digit mobile number.';
+  }
+  if (code === 'auth/quota-exceeded') {
+    return 'SMS quota exceeded for today. Please use password login or contact support.';
+  }
+  if (code === 'auth/captcha-check-failed' || rawMsg.includes('Hostname match not found')) {
+    return 'Firebase domain authorization is required for nyaysetupro.in in Firebase Console. Please add nyaysetupro.in to Authorized Domains.';
+  }
+  if (
+    msg.includes('recaptcha') ||
+    msg.includes('client element has been removed') ||
+    code === 'auth/internal-error'
+  ) {
+    return 'Unable to send OTP right now. Please try again.';
+  }
+  return rawMsg || fallback;
 }
 
 export function destroyFirebaseRecaptcha() {
