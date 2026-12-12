@@ -178,7 +178,33 @@ export function runLegalDocsTests() {
   const sitemap = fs.readFileSync(path.join(FRONTEND, "public/sitemap.xml"), "utf8");
   assert.ok(sitemap.includes("/legal/privacy"), "sitemap.xml must include /legal/privacy");
   assert.ok(sitemap.includes("/legal/terms"), "sitemap.xml must include /legal/terms");
-  console.log("PASS 4: Screen wiring, clickable auth/footer links, and sitemap verified.");
+
+  // Verify Phase 2 privacy disclosures & removal of unsupported About/UserGuide marketing claims
+  const privacyGu = flattenDocText(LEGAL_DOCS.privacy.gu);
+  assert.ok(
+    privacyEn.includes("strictly within your own saved cases") &&
+      privacyEn.includes("mask mobile numbers and email addresses"),
+    "Privacy EN must disclose scoped client lookup and masked OTP/password-reset logs"
+  );
+  assert.ok(
+    privacyGu.includes("પોતાના સેવ કરેલા કેસો") && privacyGu.includes("માસ્ક"),
+    "Privacy GU must disclose scoped client lookup and masked OTP/password-reset logs"
+  );
+
+  const userGuideSrc = fs.readFileSync(path.join(FRONTEND, "app/user-guide.tsx"), "utf8");
+  const userGuideModalSrc = fs.readFileSync(path.join(FRONTEND, "src/components/UserGuideModal.tsx"), "utf8");
+  const congratsSrc = fs.readFileSync(path.join(FRONTEND, "app/(auth)/congrats.tsx"), "utf8");
+  for (const [name, src] of [
+    ["about.tsx", aboutSrc],
+    ["user-guide.tsx", userGuideSrc],
+    ["UserGuideModal.tsx", userGuideModalSrc],
+    ["congrats.tsx", congratsSrc],
+  ]) {
+    for (const pat of [/Bank-Grade/i, /21 Authoritative/i, /100% legal verbatim/i, /Version 2\.5/i, /Court-Compliant/i, /કોર્ટ-માન્ય/, /હા, ૧૦૦% માન્ય છે/]) {
+      assert.ok(!pat.test(src), `${name} contains unsupported/inconsistent claim matching ${pat}`);
+    }
+  }
+  console.log("PASS 4: Screen wiring, clickable auth/footer links, sitemap, and accurate copy verified.");
 }
 
 if (typeof require !== "undefined" && require.main === module) {

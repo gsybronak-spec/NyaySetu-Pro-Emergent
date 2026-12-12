@@ -184,12 +184,12 @@ export function UserGuideModal({ visible, onClose, onComplete }: UserGuideModalP
     },
     {
       id: 5,
-      badge: "પગલું ૫: કોર્ટ-માન્ય PDF",
-      badgeEn: "Step 5: Court-Compliant PDF",
-      titleGu: "કોર્ટ નિયમ અનુસાર ૧-ક્લિક PDF",
-      titleEn: "Step 5: Court-Compliant PDF Generation",
-      descGu: "ગુજરાત કોર્ટના નિયમ મુજબ ૪૦mm ડાબો માર્જિન, લીગલ સાઈઝ પેપર, કાનૂની ફોન્ટ્સ અને સહી લાઇન સાથે સીધી પ્રિન્ટ કાઢો કે WhatsApp કરો.",
-      descEn: "Flawless legal formatting with 40mm filing margins, Gujarati statutory legal wording and instant 1-click print/share.",
+      badge: "પગલું ૫: કાનૂની PDF એક્સપોર્ટ",
+      badgeEn: "Step 5: Legal PDF Export",
+      titleGu: "૧-ક્લિક PDF અને Word એક્સપોર્ટ",
+      titleEn: "Step 5: Legal PDF & Document Export",
+      descGu: "૪૦mm ડાબો માર્જિન, લીગલ/A4 સાઈઝ પેપર, ગુજરાતી-અંગ્રેજી ફોન્ટ્સ અને સહી લાઇન સાથે PDF તૈયાર કરીને પ્રિન્ટ કે શેર કરો. (ફાઇલિંગ પહેલા દસ્તાવેજની ચકાસણી કરવી.)",
+      descEn: "Structured legal formatting with 40mm filing margins, legal/A4 paper size, and 1-click print or share. Always review before filing.",
       icon: "print-outline",
       renderMockup: (c) => (
         <View style={[styles.mockupContainer, { backgroundColor: "#FFF", borderColor: c.border }]}>

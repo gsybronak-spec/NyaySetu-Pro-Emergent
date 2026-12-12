@@ -105,6 +105,7 @@ export default function Profile() {
       ),
     },
     { icon: "mail-outline", label: ui("Contact Support", "સહાય સંપર્ક"), onPress: () => router.push("/support" as any) },
+    { icon: "chatbox-ellipses-outline", label: ui("Feedback & Suggestions", "ફીડબેક અને સૂચનો"), onPress: () => router.push("/feedback" as any) },
     { icon: "information-circle-outline", label: ui("About Us", "અમારા વિશે"), onPress: () => router.push("/about" as any) },
     { icon: "document-lock-outline", label: ui("Privacy Policy", "ગોપનીયતા નીતિ"), onPress: () => router.push("/legal/privacy" as any) },
     { icon: "shield-checkmark-outline", label: ui("Terms & Conditions", "નિયમો અને શરતો"), onPress: () => router.push("/legal/terms" as any) },

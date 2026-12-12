@@ -8,6 +8,7 @@ import Settings from './pages/Settings'
 import { AuthProvider, useAdminAuth } from './lib/auth'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
+import Feedback from './pages/Feedback'
 import AdminLayout from './layouts/AdminLayout'
 import Templates from './pages/Templates'
 import TemplateEditor from './pages/TemplateEditor'
@@ -35,6 +36,7 @@ export default function App() {
         <Route path="/" element={<ProtectedRoute><AdminLayout /></ProtectedRoute>}>
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />
+          <Route path="feedback" element={<Feedback />} />
           <Route path="templates" element={<Templates />} />
           <Route path="templates/new" element={<TemplateEditor />} />
           <Route path="templates/:id/edit" element={<TemplateEditor />} />

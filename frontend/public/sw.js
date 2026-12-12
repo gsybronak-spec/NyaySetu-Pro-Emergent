@@ -58,10 +58,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 2. NETWORK-ONLY: Never cache API, Auth, Razorpay, or third-party dynamic services
+  // 2. NETWORK-ONLY: Never cache API, Auth, Admin portal, Razorpay, or third-party dynamic services
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/auth/") ||
+    url.pathname.startsWith("/admin") ||
     url.pathname.includes("download") ||
     url.hostname.includes("vercel.app") ||
     url.hostname.includes("razorpay.com") ||

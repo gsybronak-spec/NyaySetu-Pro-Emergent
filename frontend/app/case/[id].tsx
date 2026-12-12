@@ -14,8 +14,16 @@ import { ErrorBoundary } from "@/src/components/ErrorBoundary";
 import { LanguageSelectModal } from "@/src/components/LanguageSelectModal";
 import { ConfirmModal } from "@/src/components/ConfirmModal";
 import { safeBack } from "@/src/utils/navigation";
+import { openSavedDocument, saveDocumentDetailed, shareDocumentFile } from "@/src/utils/download";
 import { TemplateLogicalPair, getActiveTemplatePairs } from "@/src/data/templateCatalogPairs";
 import { catalogCache } from "@/src/services/catalogCache";
+
+function fmtCaseDocDate(iso?: string) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso.slice(0, 10);
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
 
 export default function CaseDetail() {
   const { colors } = useTheme();
@@ -26,7 +34,9 @@ export default function CaseDetail() {
   const [selectedPair, setSelectedPair] = useState<TemplateLogicalPair | null>(null);
   const [fieldLabels, setFieldLabels] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const [caseApps, setCaseApps] = useState<any[]>([]);
   const [caseDrafts, setCaseDrafts] = useState<any[]>([]);
+  const [downloadingAppId, setDownloadingAppId] = useState<string | null>(null);
   const [draftToDelete, setDraftToDelete] = useState<any>(null);
   const [deletingDraft, setDeletingDraft] = useState(false);
   const [templatePairs, setTemplatePairs] = useState<TemplateLogicalPair[]>(() =>
@@ -76,14 +86,22 @@ export default function CaseDetail() {
 
   const load = useCallback(async () => {
     setError(null);
+    const caseIdStr = String(id);
     try {
-      const [cs, drs] = await Promise.all([
-        api.getCase(String(id)),
-        api.drafts().catch(() => []),
+      const [cs, apps, drs] = await Promise.all([
+        api.getCase(caseIdStr),
+        api.history(caseIdStr).catch(() => []),
+        api.drafts(caseIdStr).catch(() => []),
       ]);
       setC(cs);
-      const caseIdStr = String(id);
-      setCaseDrafts(Array.isArray(drs) ? drs.filter((d: any) => String(d?.case_id) === caseIdStr) : []);
+      setCaseApps(
+        Array.isArray(apps) ? apps.filter((a: any) => String(a?.case_id || "") === caseIdStr) : []
+      );
+      setCaseDrafts(
+        Array.isArray(drs)
+          ? drs.filter((d: any) => String(d?.case_id || "") === caseIdStr && !d?.is_completed && d?.status !== "completed")
+          : []
+      );
       if (cs?.case_type_id) {
         api
           .caseFormConfig(cs.case_type_id)
@@ -149,6 +167,73 @@ export default function CaseDetail() {
           { text: t("delete"), style: "destructive", onPress: run },
         ]
       );
+    }
+  };
+
+  const handleReDownloadApp = async (doc: any) => {
+    const docId = String(doc?.id || doc?._id || "");
+    if (!docId) return;
+    setDownloadingAppId(docId);
+    const savedValues = doc.values || doc.form_values || {};
+    const hasSavedValues = Object.keys(savedValues).length > 0;
+    try {
+      const res = await api.downloadApp({
+        application_id: docId,
+        template_id: doc.template_id,
+        template_version: doc.template_version,
+        case_id: doc.case_id || c?.id || undefined,
+        language: doc.language || "gu",
+        format: doc.format || "pdf",
+        filename: doc.filename || "legal_document",
+        values: savedValues,
+        form_values: doc.form_values || undefined,
+      });
+      if (res && res.base64) {
+        const dlPayload = {
+          filename: res.filename || doc.filename,
+          mime_type: res.mime_type,
+          base64: res.base64,
+        };
+        const fmt = (doc.format || "pdf") as "pdf" | "docx" | "odt" | "png";
+        const saved = await saveDocumentDetailed(dlPayload, fmt);
+        if (Platform.OS !== "web") {
+          const where = saved.displayPath ? ` (${saved.displayPath})` : "";
+          Alert.alert(
+            ui("Saved to Phone", "ફોનમાં સેવ થયું"),
+            ui(
+              `${dlPayload.filename} has been saved directly to your phone${where}.`,
+              `${dlPayload.filename} સીધું તમારા ફોનમાં સેવ થઈ ગયું છે${where}.`
+            ),
+            [
+              { text: ui("Open File", "ફાઇલ ખોલો"), onPress: () => { openSavedDocument(saved.uri, dlPayload, fmt).catch(() => {}); } },
+              { text: t("share"), onPress: () => { shareDocumentFile(dlPayload, fmt).catch(() => {}); } },
+              { text: t("ok") },
+            ]
+          );
+        } else {
+          Alert.alert(
+            ui("Download Complete", "ડાઉનલોડ પૂર્ણ"),
+            ui(`${dlPayload.filename} has been downloaded.`, `${dlPayload.filename} ડાઉનલોડ થઈ ગયું છે.`)
+          );
+        }
+      } else {
+        throw new Error(ui("Empty document returned.", "ખાલી દસ્તાવેજ મળ્યો."));
+      }
+    } catch (err: any) {
+      const msg = String(err?.message || "");
+      const looksMissingFields =
+        !hasSavedValues &&
+        (msg.toLowerCase().includes("missing") || msg.toLowerCase().includes("required") || msg.includes("400") || msg.includes("422"));
+      if (looksMissingFields) {
+        router.push({
+          pathname: "/template/[id]",
+          params: { id: doc.template_id, case_id: doc.case_id || c?.id || "", lang: doc.language || "gu", application_id: docId },
+        } as any);
+      } else {
+        Alert.alert(ui("Download Failed", "ડાઉનલોડ નિષ્ફળ"), msg || ui("Could not download application.", "અરજી ડાઉનલોડ થઈ શકી નથી."));
+      }
+    } finally {
+      setDownloadingAppId(null);
     }
   };
 
@@ -218,6 +303,200 @@ export default function CaseDetail() {
     v: String(v),
   }));
 
+  const caseAppsAndDraftsSections = (
+    <View style={isDesktop ? styles.dTopCaseDocsGrid : styles.mTopCaseDocsStack}>
+      {/* Summary pills */}
+      {!isDesktop && (
+        <View style={styles.summaryStrip}>
+          <View testID="case-summary-apps-count" style={[styles.summaryPill, { backgroundColor: colors.brandPrimary + "14", borderColor: colors.brandPrimary + "35" }]}>
+            <Ionicons name="document-text-outline" size={14} color={colors.brandPrimary} />
+            <Text style={{ color: colors.brandPrimary, fontWeight: "700", fontSize: 12.5, marginLeft: 5 }}>
+              {ui("Applications:", "બનાવેલી અરજીઓ:")} {caseApps.length}
+            </Text>
+          </View>
+          <View testID="case-summary-drafts-count" style={[styles.summaryPill, { backgroundColor: "#F59E0B18", borderColor: "#F59E0B45" }]}>
+            <Ionicons name="time-outline" size={14} color="#D97706" />
+            <Text style={{ color: "#B45309", fontWeight: "700", fontSize: 12.5, marginLeft: 5 }}>
+              {ui("Drafts:", "ડ્રાફ્ટ્સ:")} {caseDrafts.length}
+            </Text>
+          </View>
+        </View>
+      )}
+
+      {/* 1. CREATED APPLICATIONS SECTION (FIRST) */}
+      <View
+        testID="case-created-applications-section"
+        style={[
+          isDesktop ? styles.dAppsCard : styles.infoCard,
+          isDesktop ? { flex: 1, minWidth: 0 } : null,
+          { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+        ]}
+      >
+        <View style={styles.caseSectionHeader}>
+          <Text style={[styles.section, { color: colors.brandPrimary, marginBottom: 0 }]}>
+            {ui("CREATED APPLICATIONS", "આ કેસની અરજીઓ")}
+          </Text>
+          <View testID="case-apps-badge" style={[styles.countChip, { backgroundColor: colors.brandPrimary }]}>
+            <Text style={{ color: colors.onBrandPrimary, fontSize: 11, fontWeight: "800" }}>{caseApps.length}</Text>
+          </View>
+        </View>
+        {caseApps.length === 0 ? (
+          <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: Spacing.xs }}>
+            {ui(
+              "No applications created in this case yet. Pick a template below to draft one.",
+              "આ કેસમાં હજુ સુધી કોઈ અરજી બનાવેલી નથી. અરજી તૈયાર કરવા નીચેથી ટેમ્પલેટ પસંદ કરો."
+            )}
+          </Text>
+        ) : (
+          <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
+            {caseApps.map((app) => {
+              const appId = String(app?.id || app?._id || "");
+              const isDl = downloadingAppId === appId;
+              const langTag = app?.language === "en" ? "EN" : "GU";
+              const fmtTag = String(app?.format || "pdf").toUpperCase();
+              return (
+                <View
+                  key={appId}
+                  testID={`case-app-row-${appId}`}
+                  style={[styles.caseDocCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.sm }}>
+                    <View style={[styles.tplIcon, { backgroundColor: colors.brandPrimary + "18" }]}>
+                      <Ionicons name="document-text" size={18} color={colors.brandPrimary} />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 13.5 }} numberOfLines={1}>
+                        {app.template_name || app.filename || app.template_id}
+                      </Text>
+                      <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
+                        {langTag} · {fmtTag} · {fmtCaseDocDate(app.updated_at || app.created_at)}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.caseDocActions}>
+                    <Pressable
+                      testID={`case-app-edit-${appId}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/template/[id]",
+                          params: {
+                            id: app.template_id,
+                            case_id: c.id,
+                            lang: app.language || "gu",
+                            application_id: appId,
+                          },
+                        } as any)
+                      }
+                      style={[styles.miniBtn, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}
+                    >
+                      <Ionicons name="create-outline" size={14} color={colors.onSurface} />
+                      <Text style={{ color: colors.onSurface, fontSize: 12, fontWeight: "700" }}>
+                        {t("edit")}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      testID={`case-app-download-${appId}`}
+                      onPress={() => handleReDownloadApp(app)}
+                      disabled={isDl}
+                      style={[styles.miniBtn, { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary }]}
+                    >
+                      {isDl ? (
+                        <ActivityIndicator size="small" color={colors.onBrandPrimary} />
+                      ) : (
+                        <>
+                          <Ionicons name="cloud-download-outline" size={14} color={colors.onBrandPrimary} />
+                          <Text style={{ color: colors.onBrandPrimary, fontSize: 12, fontWeight: "700" }}>
+                            {ui("Re-download", "ફરી ડાઉનલોડ")}
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </View>
+
+      {/* 2. SAVED DRAFTS SECTION (SECOND) */}
+      <View
+        testID="case-saved-drafts-section"
+        style={[
+          isDesktop ? styles.dAppsCard : styles.infoCard,
+          isDesktop ? { flex: 1, minWidth: 0 } : null,
+          { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+        ]}
+      >
+        <View style={styles.caseSectionHeader}>
+          <Text style={[styles.section, { color: "#B45309", marginBottom: 0 }]}>
+            {ui("SAVED DRAFTS", "આ કેસના ડ્રાફ્ટ્સ")}
+          </Text>
+          <View testID="case-drafts-badge" style={[styles.countChip, { backgroundColor: "#F59E0B" }]}>
+            <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{caseDrafts.length}</Text>
+          </View>
+        </View>
+        {caseDrafts.length === 0 ? (
+          <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: Spacing.xs }}>
+            {ui("No unfinished drafts in this case.", "આ કેસમાં કોઈ અધૂરો ડ્રાફ્ટ નથી.")}
+          </Text>
+        ) : (
+          <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
+            {caseDrafts.map((d) => {
+              const draftId = String(d?.id || d?._id || "");
+              const langTag = d?.language === "en" ? "EN" : "GU";
+              return (
+                <View
+                  key={draftId}
+                  style={[styles.caseDocCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.sm }}>
+                    <View style={[styles.tplIcon, { backgroundColor: "#F59E0B18" }]}>
+                      <Ionicons name="time" size={18} color="#D97706" />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 13.5 }} numberOfLines={1}>
+                        {d.template_name || d.template_id}
+                      </Text>
+                      <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
+                        {langTag} · {ui("Last edited:", "છેલ્લો સુધારો:")} {fmtCaseDocDate(d.updated_at)}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.caseDocActions}>
+                    <Pressable
+                      testID={`case-resume-draft-${draftId}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/template/[id]",
+                          params: { id: d.template_id, case_id: c.id, lang: d.language || "gu", draft: "1" },
+                        } as any)
+                      }
+                      style={[styles.miniBtn, { backgroundColor: "#F59E0B18", borderColor: "#F59E0B60" }]}
+                    >
+                      <Ionicons name="create-outline" size={14} color="#B45309" />
+                      <Text style={{ color: "#B45309", fontSize: 12, fontWeight: "700" }}>
+                        {ui("Edit Draft", "સુધારો")}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      testID={`case-del-draft-${draftId}`}
+                      onPress={(e) => handleDeleteDraft(d, e)}
+                      hitSlop={8}
+                      style={[styles.miniBtn, { backgroundColor: colors.surfaceSecondary, borderColor: (colors.error || "#EF4444") + "45" }]}
+                    >
+                      <Ionicons name="trash-outline" size={14} color={colors.error || "#EF4444"} />
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </View>
+    </View>
+  );
+
   // ------------------------- DESKTOP -------------------------
   if (isDesktop) {
     return (
@@ -267,6 +546,10 @@ export default function CaseDetail() {
           </>
         }
       >
+        <View style={{ marginBottom: Spacing.xl }}>
+          {caseAppsAndDraftsSections}
+        </View>
+
         <View style={{ flexDirection: "row", gap: Spacing.xl, alignItems: "flex-start" }}>
           <View style={{ flex: 1.2, minWidth: 0 }}>
             <View style={[styles.infoCard, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
@@ -293,48 +576,6 @@ export default function CaseDetail() {
           </View>
 
           <View style={{ flex: 1, minWidth: 0 }}>
-            {caseDrafts.length > 0 && (
-              <View style={[styles.dAppsCard, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, marginBottom: Spacing.lg }]}>
-                <Text style={[styles.section, { color: colors.brandPrimary }]}>
-                  {ui("INCOMPLETE DRAFT APPLICATIONS", "અધૂરી અરજીઓ")}
-                </Text>
-                <View style={{ gap: Spacing.sm, marginTop: Spacing.xs }}>
-                  {caseDrafts.map((d) => (
-                    <View
-                      key={d.id}
-                      style={[styles.dTplRow, { backgroundColor: colors.surface, borderColor: colors.border, justifyContent: "space-between" }]}
-                    >
-                      <Pressable
-                        testID={`case-resume-draft-${d.id}`}
-                        onPress={() => router.push({ pathname: "/template/[id]", params: { id: d.template_id, case_id: c.id, lang: d.language || "gu", draft: "1" } })}
-                        style={{ flexDirection: "row", alignItems: "center", flex: 1 }}
-                      >
-                        <View style={[styles.tplIcon, { backgroundColor: "#F59E0B18" }]}>
-                          <Ionicons name="time" size={18} color="#D97706" />
-                        </View>
-                        <View style={{ flex: 1, marginLeft: Spacing.md }}>
-                          <Text style={{ color: colors.onSurface, fontWeight: "700" }} numberOfLines={1}>
-                            {d.template_name || d.template_id}
-                          </Text>
-                          <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
-                            {ui("Last edited:", "છેલ્લો સુધારો:")} {new Date(d.updated_at).toLocaleString()}
-                          </Text>
-                        </View>
-                      </Pressable>
-                      <Pressable
-                        testID={`case-del-draft-${d.id}`}
-                        onPress={(e) => handleDeleteDraft(d, e)}
-                        hitSlop={8}
-                        style={{ padding: 8, borderRadius: Radius.sm }}
-                      >
-                        <Ionicons name="trash-outline" size={17} color={colors.error || "#EF4444"} />
-                      </Pressable>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            )}
-
             <View style={[styles.dAppsCard, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
               <Text style={[styles.section, { color: colors.brandPrimary }]}>{ui("CREATE APPLICATION", "અરજી તૈયાર કરો")}</Text>
               <Text style={{ color: colors.muted, fontSize: 12, marginBottom: Spacing.md, marginTop: -4 }}>
@@ -433,8 +674,11 @@ export default function CaseDetail() {
           </View>
         )}
 
+        {/* First: Created Applications & Saved Drafts for this Case */}
+        {caseAppsAndDraftsSections}
+
         {/* Case info */}
-        <View style={[styles.infoCard, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
+        <View style={[styles.infoCard, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, marginTop: Spacing.md }]}>
           <Text style={[styles.section, { color: colors.brandPrimary }]}>{ui("CASE INFORMATION", "કેસની માહિતી")}</Text>
           {rows.map(([k, v]) => (
             <View key={k as string} style={styles.infoRow}>
@@ -455,48 +699,6 @@ export default function CaseDetail() {
             </>
           )}
         </View>
-
-        {caseDrafts.length > 0 && (
-          <View style={{ marginTop: Spacing.lg }}>
-            <Text style={[styles.section, { color: colors.onSurface, fontSize: 15 }]}>
-              {ui("Incomplete Drafts", "અધૂરી અરજીઓ")}
-            </Text>
-            <View style={{ gap: Spacing.sm }}>
-              {caseDrafts.map((d) => (
-                <View
-                  key={d.id}
-                  style={[styles.tplRow, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, justifyContent: "space-between" }]}
-                >
-                  <Pressable
-                    testID={`case-resume-draft-${d.id}`}
-                    onPress={() => router.push({ pathname: "/template/[id]", params: { id: d.template_id, case_id: c.id, lang: d.language || "gu", draft: "1" } })}
-                    style={{ flexDirection: "row", alignItems: "center", flex: 1 }}
-                  >
-                    <View style={[styles.tplIcon, { backgroundColor: "#F59E0B18" }]}>
-                      <Ionicons name="time" size={18} color="#D97706" />
-                    </View>
-                    <View style={{ flex: 1, marginLeft: Spacing.md }}>
-                      <Text style={{ color: colors.onSurface, fontWeight: "700" }} numberOfLines={1}>
-                        {d.template_name || d.template_id}
-                      </Text>
-                      <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
-                        {ui("Last edited:", "છેલ્લો સુધારો:")} {new Date(d.updated_at).toLocaleString()}
-                      </Text>
-                    </View>
-                  </Pressable>
-                  <Pressable
-                    testID={`case-del-draft-${d.id}`}
-                    onPress={(e) => handleDeleteDraft(d, e)}
-                    hitSlop={8}
-                    style={{ padding: 8 }}
-                  >
-                    <Ionicons name="trash-outline" size={18} color={colors.error || "#EF4444"} />
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-          </View>
-        )}
 
         <Text style={[styles.section, { color: colors.onSurface, marginTop: Spacing.lg, fontSize: 15 }]}>
           {ui("Create Application", "અરજી તૈયાર કરો")}
@@ -604,4 +806,21 @@ const styles = StyleSheet.create({
   },
   dAppsCard: { padding: Spacing.lg, borderRadius: 14, borderWidth: 1 },
   dTplRow: { flexDirection: "row", alignItems: "center", padding: Spacing.md, borderRadius: 12, borderWidth: 1 },
+  dTopCaseDocsGrid: { flexDirection: "row", gap: Spacing.xl, alignItems: "flex-start" },
+  mTopCaseDocsStack: { gap: Spacing.md },
+  summaryStrip: { flexDirection: "row", gap: Spacing.sm },
+  summaryPill: {
+    flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center",
+    paddingVertical: 9, paddingHorizontal: Spacing.sm, borderRadius: Radius.md, borderWidth: 1,
+  },
+  caseSectionHeader: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4,
+  },
+  countChip: { paddingHorizontal: 9, paddingVertical: 2, borderRadius: 999 },
+  caseDocCard: { padding: Spacing.sm, borderRadius: Radius.md, borderWidth: 1, gap: Spacing.sm },
+  caseDocActions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: Spacing.xs },
+  miniBtn: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    paddingHorizontal: 11, paddingVertical: 6, borderRadius: Radius.sm, borderWidth: 1,
+  },
 });

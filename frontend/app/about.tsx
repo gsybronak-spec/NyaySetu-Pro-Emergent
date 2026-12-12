@@ -3,6 +3,7 @@ import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View
 import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import Constants from "expo-constants";
 import { router } from "expo-router";
 
 import { useTheme } from "@/src/theme/ThemeContext";
@@ -16,16 +17,17 @@ export default function AboutScreen() {
   const { colors, isDark } = useTheme();
   const { t, ui } = useAppLanguage();
   const { isDesktop } = useResponsive();
+  const appVersion = Constants.expoConfig?.version || "1.0.0";
 
   const handleBack = () => safeBack("/(tabs)/profile");
 
   const features = [
     {
       icon: "document-text",
-      title: ui("21 Authoritative Court Templates", "૨૧ અધિકૃત કોર્ટ અરજીઓ"),
+      title: ui("Bilingual Legal Drafting Templates", "દ્વિભાષી કાનૂની ડ્રાફ્ટિંગ નમૂનાઓ"),
       desc: ui(
-        "Pre-configured according to authoritative Gujarat judiciary practices with 100% legal verbatim accuracy in Gujarati and English.",
-        "ગુજરાતની કોર્ટ કાર્યપદ્ધતિ મુજબ ૧૦૦% ચોકસાઈ સાથે ગુજરાતી અને અંગ્રેજીમાં તૈયાર અરજીઓ."
+        "Pre-formatted Gujarati and English templates tailored for routine civil, criminal, and Vakalatnama drafting.",
+        "સામાન્ય સિવિલ, ક્રિમિનલ અને વકીલાતનામા ડ્રાફ્ટિંગ માટે ગુજરાતી અને અંગ્રેજીમાં તૈયાર નમૂનાઓ."
       ),
     },
     {
@@ -46,10 +48,10 @@ export default function AboutScreen() {
     },
     {
       icon: "shield-checkmark",
-      title: ui("Bank-Grade Privacy & Security", "બેંક-ગ્રેડ ગોપનીયતા અને સુરક્ષા"),
+      title: ui("Privacy & Account Security", "ગોપનીયતા અને એકાઉન્ટ સુરક્ષા"),
       desc: ui(
-        "Client documents and case files are encrypted in transit and at rest with role-based access control.",
-        "અસીલોના દસ્તાવેજો અને કેસ ફાઇલો સંપૂર્ણ સુરક્ષિત અને એન્ક્રિપ્ટેડ રાખવામાં આવે છે."
+        "API traffic is encrypted in transit over HTTPS/TLS with bcrypt password hashing and user-scoped access controls.",
+        "તમામ API ટ્રાફિક HTTPS/TLS દ્વારા સુરક્ષિત છે અને bcrypt તથા વપરાશકર્તા-આધારિત એક્સેસ કંટ્રોલનો ઉપયોગ થાય છે."
       ),
     },
   ];
@@ -75,7 +77,7 @@ export default function AboutScreen() {
           <Text style={[styles.appName, { color: colors.onSurface }]}>NyaySetu Pro</Text>
           <Text style={[styles.tagline, { color: colors.brandPrimary }]}>{t("tagline")}</Text>
           <View style={[styles.versionBadge, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
-            <Text style={{ color: colors.muted, fontSize: 12, fontWeight: "700" }}>{ui("Version 2.5 Production", "વર્ઝન 2.5 પ્રોડક્શન")}</Text>
+            <Text style={{ color: colors.muted, fontSize: 12, fontWeight: "700" }}>{ui(`Version ${appVersion}`, `વર્ઝન ${appVersion}`)}</Text>
           </View>
         </View>
 

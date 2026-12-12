@@ -1,7 +1,7 @@
 export const OFFICIAL_SUPPORT_EMAIL = "nyaysetupro@gmail.com";
 export const OFFICIAL_SITE_URL = "https://nyaysetupro.in";
-export const LEGAL_LAST_UPDATED_EN = "December 7, 2026";
-export const LEGAL_LAST_UPDATED_GU = "૭ ડિસેમ્બર, ૨૦૨૬";
+export const LEGAL_LAST_UPDATED_EN = "December 12, 2026";
+export const LEGAL_LAST_UPDATED_GU = "૧૨ ડિસેમ્બર, ૨૦૨૬";
 
 export type LegalDocKey = "privacy" | "terms" | "refund";
 
@@ -79,6 +79,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
                 "Profile Management Details: First name, middle name, last name, mobile number, email address, optional gender, optional date of birth, user role (Advocate, Legal Professional, Law Student, or Other), State, District/City, and optional Permanent Address.",
                 "Advocate Practice Details (when User Role is Advocate): Bar Council / Enrollment (Sanad) Number, English Advocate Full Name, Gujarati Advocate Full Name, Educational Qualification, and Office Address used to populate your court filings.",
                 "User Uploads Note: NyaySetu Pro currently does not provide a photo, letterhead logo, or handwritten signature file-upload tool in the app; profile avatars are linked only when supplied via Google Sign-In.",
+                "In-App Feedback & Suggestions: If you submit feedback via Profile → Feedback & Suggestions, your selected category, optional subject, message, account identifiers, and any administrator reply (`feedbacks`) are stored strictly as private support correspondence visible only to authorized administrators and yourself, with replies delivered to your app notifications.",
               ],
             },
             {
@@ -212,9 +213,9 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
           id: "admin-access",
           heading: "8. Access Controls and Administrative Permissions",
           paragraphs: [
-            "Normal user data is isolated by authenticated user ownership checks so other users cannot access your cases, drafts, or Vault records.",
+            "Normal user data is isolated by authenticated user ownership checks so other users cannot access your cases, drafts, or Vault records. Client mobile autofill in Case Creation searches strictly within your own saved cases (and your own profile mobile), without exposing other users' account records.",
             "Authorized Administrative Access: Designated NyaySetu Pro administrators (`admin` and `super_admin` roles authenticated through separate administrative credentials and dedicated admin sessions) have controlled operational access to inspect user profiles, account status, cases, Vault metadata/form inputs, credit balances, and payment transactions strictly for legitimate operational purposes — including technical support, resolving failed or uncredited payments, manual credit adjustments, preventing abuse or spam, and maintaining service integrity.",
-            "Administrative state-changing actions are recorded in administrative audit logs (`audit_logs`). We do not make false promises that no administrator can ever view stored platform records.",
+            "Administrative state-changing actions are recorded in administrative audit logs (`audit_logs`). Routine OTP and password-reset logs mask mobile numbers and email addresses rather than printing raw contact identifiers. We do not make false promises that no administrator can ever view stored platform records.",
           ],
         },
         {
@@ -250,7 +251,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
             "Access & Correction: You may view and update your personal and advocate profile fields, cases, drafts, and Vault entries anytime through the app.",
             "Document Portability Note: You can download individual court documents (PDF, DOCX, ODT, or PNG) anytime from Vault while your account is active. A single-click raw full-account JSON export tool is not currently built into the app.",
             "Self-Serve Account Deletion: You can permanently delete your account inside the app under Profile → Delete Account (`/delete-account`) or by emailing nyaysetupro@gmail.com from your registered email address (or with registered mobile verification).",
-            "What Is Deleted Immediately Upon Account Deletion: Your user profile (`users`), Firebase Auth account (where linked), active sessions, `cases`, `drafts`, Vault entries (`applications`), `notifications`, credit `wallets`, and pending `otps` are deleted. Promotional coupon claims (`coupon_claims`) are anonymized by removing name, mobile, and email.",
+            "What Is Deleted Immediately Upon Account Deletion: Your user profile (`users`), Firebase Auth account (where linked), active sessions, `cases`, `drafts`, Vault entries (`applications`), `notifications`, private `feedbacks` submissions, credit `wallets`, and pending `otps` are deleted. Promotional coupon claims (`coupon_claims`) are anonymized by removing name, mobile, and email.",
             "What Is Retained After Deletion: One-way cryptographic SHA-256 hashes of your deleted mobile/email (`deleted_account_markers`) are retained solely to prevent repeated promotional free-credit abuse; payment records (`payment_orders`, `transactions`), referral records, and pre-existing administrative `audit_logs` are retained where necessary for tax/accounting reconciliation, fraud prevention, and legal compliance. Files already downloaded to your phone or computer remain on your device until you delete them.",
           ],
           actions: [
@@ -328,6 +329,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
                 "પ્રોફાઇલ વિગતો: પ્રથમ નામ, મધ્યમ નામ, અટક, મોબાઇલ નંબર, ઈમેલ, વૈકલ્પિક જાતિ (Gender), વૈકલ્પિક જન્મતારીખ, વપરાશકર્તાનો પ્રકાર (Advocate, Legal Professional, Law Student, Other), રાજ્ય, જિલ્લો/શહેર અને વૈકલ્પિક કાયમી સરનામું.",
                 "એડવોકેટ પ્રેક્ટિસ વિગતો (જ્યારે ભૂમિકા Advocate હોય): બાર કાઉન્સિલ / સનદ નંબર, અંગ્રેજી અને ગુજરાતીમાં એડવોકેટનું પૂરું નામ, શૈક્ષણિક લાયકાત અને ઓફિસ સરનામું.",
                 "ફાઇલ અપલોડ અંગે નોંધ: હાલમાં એપમાં ફોટો, લોગો કે સહીની ઈમેજ અપલોડ કરવાની સુવિધા નથી; માત્ર Google Sign-In દ્વારા આવેલ પ્રોફાઇલ ફોટો URL લિંક થઈ શકે છે.",
+                "એપમાં ફીડબેક અને સૂચનો: જો તમે Profile → Feedback & Suggestions દ્વારા ફીડબેક મોકલો, તો તમારી શ્રેણી, વિષય, સંદેશ અને એડમિનનો જવાબ (`feedbacks`) ખાનગી રીતે માત્ર અધિકૃત એડમિન અને તમને જ દેખાશે તથા એડમિનનો જવાબ તમારા નોટિફિકેશનમાં મોકલાશે.",
               ],
             },
             {
@@ -459,8 +461,8 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
           id: "admin-access",
           heading: "૮. એક્સેસ કંટ્રોલ અને વહીવટી (Admin) પરવાનગીઓ",
           paragraphs: [
-            "સામાન્ય વપરાશકર્તાઓ માત્ર પોતાના જ કેસ, ડ્રાફ્ટ અને Vault રેકોર્ડ્સ જોઈ કે બદલી શકે છે.",
-            "અધિકૃત એડમિન એક્સેસ અંગે પારદર્શિતા: NyaySetu Pro ના અધિકૃત સિસ્ટમ એડમિનિસ્ટ્રેટર્સ (`admin` / `super_admin` અલગ સુરક્ષિત લૉગિન સાથે) માત્ર ટેકનિકલ સપોર્ટ, અટકેલા પેમેન્ટ્સ ઉકેલવા, ક્રેડિટ એડજસ્ટમેન્ટ, છેતરપિંડી/દુરુપયોગ રોકવા અને કાયદેસરના સંચાલન માટે જ વપરાશકર્તા વિગતો, કેસ અને Vault ફોર્મ વિગતો જોઈ શકે છે. એડમિન ફેરફારોની નોંધ `audit_logs` માં રાખવામાં આવે છે. અમે એવો ખોટો દાવો કરતા નથી કે કોઈ એડમિન ક્યારેય ડેટા જોઈ શકતો નથી.",
+            "સામાન્ય વપરાશકર્તાઓ માત્ર પોતાના જ કેસ, ડ્રાફ્ટ અને Vault રેકોર્ડ્સ જોઈ કે બદલી શકે છે. કેસ બનાવતી વખતે મોબાઇલ નંબર દ્વારા અસીલની શોધ માત્ર તમારા પોતાના સેવ કરેલા કેસો (અને તમારા પોતાના પ્રોફાઇલ નંબર) પૂરતી મર્યાદિત છે — અન્ય વપરાશકર્તાઓની પ્રોફાઇલ કે વ્યક્તિગત વિગતો ક્યારેય દેખાતી નથી.",
+            "અધિકૃત એડમિન એક્સેસ અંગે પારદર્શિતા: NyaySetu Pro ના અધિકૃત સિસ્ટમ એડમિનિસ્ટ્રેટર્સ (`admin` / `super_admin` અલગ સુરક્ષિત લૉગિન સાથે) માત્ર ટેકનિકલ સપોર્ટ, અટકેલા પેમેન્ટ્સ ઉકેલવા, ક્રેડિટ એડજસ્ટમેન્ટ, છેતરપિંડી/દુરુપયોગ રોકવા અને કાયદેસરના સંચાલન માટે જ વપરાશકર્તા વિગતો, કેસ અને Vault ફોર્મ વિગતો જોઈ શકે છે. એડમિન ફેરફારોની નોંધ `audit_logs` માં રાખવામાં આવે છે અને સામાન્ય OTP/પાસવર્ડ રીસેટ લૉગ્સમાં મોબાઇલ નંબર અને ઈમેલ માસ્ક (mask) રાખવામાં આવે છે. અમે એવો ખોટો દાવો કરતા નથી કે કોઈ એડમિન ક્યારેય ડેટા જોઈ શકતો નથી.",
           ],
         },
         {
@@ -485,7 +487,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
             "તમે એપની અંદરથી પ્રોફાઇલ, કેસો, ડ્રાફ્ટ્સ અને Vault રેકોર્ડ્સ ગમે ત્યારે સુધારી કે ડિલીટ કરી શકો છો.",
             "ડેટા પોર્ટેબિલિટી: સક્રિય એકાઉન્ટ દરમિયાન તમે Vault માંથી તમારા દસ્તાવેજો PDF/DOCX/ODT/PNG માં ડાઉનલોડ કરી શકો છો (હાલમાં સંપૂર્ણ એકાઉન્ટનો એક-ક્લિક JSON એક્સપોર્ટ વિકલ્પ ઉપલબ્ધ નથી).",
             "એકાઉન્ટ ડિલીટ કરવાની સુવિધા: Profile → Delete Account (`/delete-account`) પરથી અથવા nyaysetupro@gmail.com પર ઈમેલ કરીને કાયમી એકાઉન્ટ ડિલીટ કરી શકાય છે.",
-            "એકાઉન્ટ ડિલીટ કરવા પર શું ડિલીટ થાય છે: તમારી પ્રોફાઇલ, Firebase Auth એકાઉન્ટ, સેશન્સ, કેસો, ડ્રાફ્ટ્સ, Vault રેકોર્ડ્સ (`applications`), નોટિફિકેશન્સ, વૉલેટ અને OTP તરત જ ડિલીટ થાય છે, અને પ્રમોશનલ કૂપન વિગતો (નામ/મોબાઇલ/ઈમેલ) anonymize થાય છે.",
+            "એકાઉન્ટ ડિલીટ કરવા પર શું ડિલીટ થાય છે: તમારી પ્રોફાઇલ, Firebase Auth એકાઉન્ટ, સેશન્સ, કેસો, ડ્રાફ્ટ્સ, Vault રેકોર્ડ્સ (`applications`), નોટિફિકેશન્સ, ખાનગી ફીડબેક (`feedbacks`), વૉલેટ અને OTP તરત જ ડિલીટ થાય છે, અને પ્રમોશનલ કૂપન વિગતો (નામ/મોબાઇલ/ઈમેલ) anonymize થાય છે.",
             "કયો ડેટા સાચવવો જરૂરી રહે છે: ફ્રી-ક્રેડિટ દુરુપયોગ રોકવા માટે માત્ર મોબાઇલ/ઈમેલનો એક-માર્ગી SHA-256 હેશ (`deleted_account_markers`), તેમજ હિસાબી/ટેક્સ/છેતરપિંડી નિવારણ અને કાયદેસરની જરૂરિયાતો માટે Razorpay ટ્રાન્ઝેક્શન રેકોર્ડ્સ, ઓર્ડર્સ, રેફરલ અને જૂના એડમિન audit logs સચવાયેલા રહે છે.",
           ],
           actions: [

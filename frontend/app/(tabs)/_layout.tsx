@@ -62,7 +62,7 @@ export default function TabsLayout() {
   if (!isComplete) return <Redirect href={"/profile-completion" as any} />;
 
   const bottomInset = insets.bottom;
-  const tabHeight = 64 + (bottomInset > 0 ? bottomInset : 8);
+  const tabHeight = 70 + (bottomInset > 0 ? bottomInset : 10);
 
   return (
     <Tabs
@@ -79,19 +79,20 @@ export default function TabsLayout() {
           borderTopColor: colors.border,
           borderTopWidth: 1,
           height: tabHeight,
-          paddingTop: 6,
-          paddingBottom: bottomInset > 0 ? bottomInset : 8,
+          paddingTop: 5,
+          paddingBottom: bottomInset > 0 ? bottomInset : 10,
         },
         tabBarItemStyle: {
-          paddingVertical: 2,
+          paddingVertical: 1,
           justifyContent: "center",
           alignItems: "center",
         },
         tabBarLabelStyle: {
           fontSize: 11,
+          lineHeight: 14,
           fontWeight: "600",
-          marginTop: 2,
-          marginBottom: 2,
+          marginTop: 1,
+          marginBottom: 0,
         },
       }}
     >

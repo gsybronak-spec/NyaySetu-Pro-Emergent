@@ -21,7 +21,7 @@ export default function Congrats() {
 
         <View style={styles.rowStats}>
           <Stat label="Free Credits" value="50" />
-          <Stat label="Templates" value="23+" />
+          <Stat label="Exports" value="PDF / DOCX" />
           <Stat label="Languages" value="EN / GU" />
         </View>
 

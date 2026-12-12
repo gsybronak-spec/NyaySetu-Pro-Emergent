@@ -39,19 +39,24 @@ class _DocRef:
 
 
 class _Query:
-    def __init__(self, store, coll, field, value):
+    def __init__(self, store, coll, field, value, cap=None):
         self.store = store
         self.coll = coll
         self.field = field
         self.value = value
+        self.cap = cap
 
-    def limit(self, *args, **kwargs):
-        return self
+    def limit(self, n, *args, **kwargs):
+        return _Query(self.store, self.coll, self.field, self.value, cap=n)
 
     async def stream(self):
+        count = 0
         for doc_id, data in list(self.store.get(self.coll, {}).items()):
             if data.get(self.field) == self.value:
                 yield _Snap(doc_id, data)
+                count += 1
+                if self.cap is not None and count >= self.cap:
+                    break
 
 
 class _MemDB:
@@ -161,6 +166,93 @@ class TestAccountDeletion(unittest.IsolatedAsyncioTestCase):
                 await server.delete_my_account(response=MagicMock(), user=dict(self.store["users"]["u1"]))
             self.assertEqual(ctx.exception.status_code, 503)
             self.assertIn("u1", self.store["users"])
+
+    async def test_delete_collection_exceeding_500_doc_batch_limit(self):
+        for i in range(1150):
+            self.store["cases"][f"bulk_{i}"] = {"id": f"bulk_{i}", "user_id": "u1", "party_name": f"Party {i}"}
+        for i in range(75):
+            self.store["coupon_claims"][f"CLAIM_{i}"] = {
+                "id": f"CLAIM_{i}",
+                "code": f"CODE_{i}",
+                "user_id": "u1",
+                "user_name": "Adv One",
+                "user_mobile": "9876543210",
+                "user_email": "adv1@example.com",
+            }
+        with patch.object(server, "db", self.mem_db):
+            res = await server.delete_my_account(response=MagicMock(), user=dict(self.store["users"]["u1"]))
+            self.assertTrue(res["success"])
+            remaining_u1_cases = [c for c in self.store["cases"].values() if c.get("user_id") == "u1"]
+            self.assertEqual(len(remaining_u1_cases), 0)
+            self.assertIn("c2", self.store["cases"])
+            for claim in self.store["coupon_claims"].values():
+                self.assertIsNone(claim["user_name"])
+                self.assertIsNone(claim["user_mobile"])
+                self.assertIsNone(claim["user_email"])
+                self.assertTrue(claim.get("anonymized_at"))
+
+    async def test_lookup_client_prevents_cross_user_scraping_and_scopes_to_own_cases(self):
+        self.store["users"]["u2"]["bar_council_no"] = "G/9999/2020"
+        self.store["users"]["u2"]["court"] = "Secret Court"
+        self.store["cases"]["c1"].update({
+            "client_name": "Ramesh Client",
+            "client_mobile": "9123456789",
+            "client_email": "ramesh@client.test",
+            "client_address": "12 MG Road",
+            "client_district": "ahmedabad",
+        })
+        with patch.object(server, "db", self.mem_db):
+            # Cross-user lookup of another registered user's mobile must return found=False
+            cross = await server.lookup_client(mobile="9999999999", user=dict(self.store["users"]["u1"]))
+            self.assertFalse(cross["found"])
+            self.assertIsNone(cross["client"])
+
+            # Looking up a client from caller's own saved case returns minimized autofill fields only
+            own_case = await server.lookup_client(mobile="9123456789", user=dict(self.store["users"]["u1"]))
+            self.assertTrue(own_case["found"])
+            self.assertEqual(own_case["client"]["name"], "Ramesh Client")
+            self.assertEqual(own_case["client"]["mobile"], "9123456789")
+            self.assertEqual(own_case["client"]["address"], "12 MG Road")
+            self.assertNotIn("id", own_case["client"])
+            self.assertNotIn("bar_council_no", own_case["client"])
+
+            # u2 cannot access u1's saved client case record
+            other_case = await server.lookup_client(mobile="9123456789", user=dict(self.store["users"]["u2"]))
+            self.assertFalse(other_case["found"])
+
+    async def test_otp_and_forgot_password_logs_mask_mobile_and_email(self):
+        import logging
+
+        records = []
+
+        class _ListHandler(logging.Handler):
+            def emit(self, record):
+                records.append(self.format(record))
+
+        h = _ListHandler()
+        server.logger.addHandler(h)
+        prev_level = server.logger.level
+        server.logger.setLevel(logging.INFO)
+        try:
+            with patch.object(server, "db", self.mem_db), \
+                 patch.object(server, "SMS_PROVIDER", "console"), \
+                 patch.object(server, "_DEV_OTP_ALLOWED", True):
+                await server.send_sms("9876501234", "654321")
+                await server._issue_otp("9876501234", "login")
+                await server.forgot_password(server.ForgotPasswordReq(email="private.advocate@example.com"))
+                await server.forgot_password(server.ForgotPasswordReq(mobile="9111222333"))
+        finally:
+            server.logger.removeHandler(h)
+            server.logger.setLevel(prev_level)
+
+        joined = "\n".join(records)
+        self.assertTrue(len(records) >= 4)
+        self.assertNotIn("9876501234", joined)
+        self.assertNotIn("9111222333", joined)
+        self.assertNotIn("private.advocate@example.com", joined)
+        self.assertNotIn("654321", joined)
+        self.assertIn("******1234", joined)
+        self.assertIn("p***@example.com", joined)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { router } from "expo-router";
 import { useTheme } from "@/src/theme/ThemeContext";
 import { useAppLanguage } from "@/src/context/AppLanguageContext";
 import { api } from "@/src/api/client";
@@ -166,12 +167,20 @@ export function NotificationCenter() {
               ) : (
                 notifications.map((n) => {
                   const isAnnouncement = n.type === "announcement";
+                  const isFeedbackReply = n.type === "feedback_reply";
                   const isUnread = !n.read;
+                  const handlePress = () => {
+                    if (isUnread) handleMarkRead(n);
+                    if (typeof n.link === "string" && n.link.startsWith("/")) {
+                      setVisible(false);
+                      router.push(n.link as any);
+                    }
+                  };
                   return (
                     <Pressable
                       key={n.id}
                       testID={`notif-item-${n.id}`}
-                      onPress={() => isUnread && handleMarkRead(n)}
+                      onPress={handlePress}
                       style={[
                         styles.item,
                         {
@@ -188,14 +197,22 @@ export function NotificationCenter() {
                           {
                             backgroundColor: isAnnouncement
                               ? "#3B82F620"
+                              : isFeedbackReply
+                              ? "#10B98120"
                               : colors.brandPrimary + "20",
                           },
                         ]}
                       >
                         <Ionicons
-                          name={isAnnouncement ? "megaphone-outline" : "information-circle-outline"}
+                          name={
+                            isFeedbackReply
+                              ? "chatbubble-ellipses-outline"
+                              : isAnnouncement
+                              ? "megaphone-outline"
+                              : "information-circle-outline"
+                          }
                           size={18}
-                          color={isAnnouncement ? "#2563EB" : colors.brandPrimary}
+                          color={isAnnouncement ? "#2563EB" : isFeedbackReply ? "#059669" : colors.brandPrimary}
                         />
                       </View>
 
@@ -220,9 +237,16 @@ export function NotificationCenter() {
                           {n.message}
                         </Text>
 
-                        <Text style={[styles.itemDate, { color: colors.muted }]}>
-                          {fmtDate(n.created_at)}
-                        </Text>
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
+                          <Text style={[styles.itemDate, { color: colors.muted, marginTop: 0 }]}>
+                            {fmtDate(n.created_at)}
+                          </Text>
+                          {isFeedbackReply && (
+                            <Text style={{ fontSize: 10.5, fontWeight: "700", color: colors.brandPrimary }}>
+                              {ui("Open Feedback →", "ફીડબેક ખોલો →")}
+                            </Text>
+                          )}
+                        </View>
                       </View>
                     </Pressable>
                   );

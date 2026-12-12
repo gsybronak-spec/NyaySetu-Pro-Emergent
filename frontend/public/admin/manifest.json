@@ -1,0 +1,40 @@
+{
+  "short_name": "NyaySetu Admin",
+  "name": "NyaySetu Pro — Admin Portal",
+  "description": "Mobile & Desktop Administration Portal for NyaySetu Pro",
+  "id": "/admin/",
+  "start_url": "/admin/dashboard",
+  "scope": "/admin/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B1B3D",
+  "theme_color": "#0B1B3D",
+  "icons": [
+    {
+      "src": "/admin/icons/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/admin/icons/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "/admin/icons/icon-maskable-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/admin/icons/icon-maskable-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    }
+  ],
+  "categories": ["business", "productivity"],
+  "lang": "en"
+}

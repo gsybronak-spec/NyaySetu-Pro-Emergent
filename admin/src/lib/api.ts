@@ -179,7 +179,39 @@ export const adminApi = {
     request('/auth/refresh', 'POST', { refresh_token: refreshToken || localStorage.getItem('admin_refresh_token') }),
   logout: (refreshToken?: string) =>
     request('/auth/logout', 'POST', { refresh_token: refreshToken || localStorage.getItem('admin_refresh_token') }),
-  dashboardStats: () => request('/dashboard/stats'),
+  dashboardStats: (month?: string) => {
+    const qs = month && month !== 'all' ? `?month=${encodeURIComponent(month)}` : '';
+    return request(`/dashboard/stats${qs}`);
+  },
+  dashboardDetails: (params: { metric: string; month?: string; q?: string; limit?: number; offset?: number }) => {
+    const p = new URLSearchParams();
+    p.append('metric', params.metric);
+    if (params.month && params.month !== 'all') p.append('month', params.month);
+    if (params.q) p.append('q', params.q);
+    p.append('limit', String(params.limit ?? 50));
+    p.append('offset', String(params.offset ?? 0));
+    return request(`/dashboard/details?${p.toString()}`);
+  },
+  listPayments: (params?: { month?: string; q?: string; limit?: number; offset?: number }) => {
+    const p = new URLSearchParams();
+    if (params?.month && params.month !== 'all') p.append('month', params.month);
+    if (params?.q) p.append('q', params.q);
+    p.append('limit', String(params?.limit ?? 50));
+    p.append('offset', String(params?.offset ?? 0));
+    return request(`/payments?${p.toString()}`);
+  },
+  listFeedback: (params?: { status?: string; category?: string; month?: string; q?: string; limit?: number; offset?: number }) => {
+    const p = new URLSearchParams();
+    if (params?.status) p.append('status', params.status);
+    if (params?.category) p.append('category', params.category);
+    if (params?.month && params.month !== 'all') p.append('month', params.month);
+    if (params?.q) p.append('q', params.q);
+    p.append('limit', String(params?.limit ?? 50));
+    p.append('offset', String(params?.offset ?? 0));
+    return request(`/feedback?${p.toString()}`);
+  },
+  replyFeedback: (id: string, reply: string) =>
+    request(`/feedback/${encodeURIComponent(id)}/reply`, 'POST', { reply }),
   adminListTemplates: (status?: string, category?: string, q?: string) => {
     const params = new URLSearchParams();
     if (status) params.append('status', status);
@@ -234,9 +266,10 @@ export const adminApi = {
   getCaseFormConfig: (id: string) => request(`/case-forms/${id}`).catch(() => fetch(`${BASE}/api/catalog/case-forms/${id}`).then(r => r.json())),
   getCaseTypes: () => fetch(`${BASE}/api/catalog/case-types`).then(r => r.json()),
   adminSaveCaseForm: (id: string, data: any) => request(`/case-forms/${id}`, 'POST', data),
-  listUsers: (q?: string, limit = 50, offset = 0) => {
+  listUsers: (q?: string, limit = 50, offset = 0, month?: string) => {
     const params = new URLSearchParams();
     if (q) params.append('q', q);
+    if (month && month !== 'all') params.append('month', month);
     params.append('limit', String(limit));
     params.append('offset', String(offset));
     return request(`/users?${params.toString()}`);

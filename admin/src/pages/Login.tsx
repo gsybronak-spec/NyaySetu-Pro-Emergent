@@ -37,7 +37,7 @@ export default function Login() {
     <div className="login-page">
       <div className="login-card">
         <div className="login-brand">
-          <img className="login-logo" src="/nyaysetu-logo.png" alt="NyaySetu Pro" />
+          <img className="login-logo" src={`${import.meta.env.BASE_URL}nyaysetu-logo.png`} alt="NyaySetu Pro" />
           <h1 className="login-title">NyaySetu Pro</h1>
           <p className="login-subtitle">Admin Portal</p>
         </div>

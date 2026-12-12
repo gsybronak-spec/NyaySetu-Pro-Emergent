@@ -541,7 +541,8 @@ export const api = {
     invalidateApiCache("/drafts");
     return res;
   },
-  history: () => request("/applications/history"),
+  history: (caseId?: string) =>
+    request(caseId ? `/applications/history?case_id=${encodeURIComponent(caseId)}` : "/applications/history"),
   getApplication: (id: string) => request(`/applications/${encodeURIComponent(id)}`),
   updateApplication: async (id: string, data: any) => {
     const res = await request(`/applications/${encodeURIComponent(id)}`, "PUT", data);
@@ -594,7 +595,8 @@ export const api = {
     invalidateApiCache("/drafts");
     return res;
   },
-  drafts: () => request("/drafts"),
+  drafts: (caseId?: string) =>
+    request(caseId ? `/drafts?case_id=${encodeURIComponent(caseId)}` : "/drafts"),
   deleteDraft: async (id: string) => {
     const res = await request(`/drafts/${encodeURIComponent(id)}`, "DELETE");
     invalidateApiCache("/drafts");
@@ -605,6 +607,10 @@ export const api = {
   notifications: () => request("/notifications"),
   markNotificationRead: (id: string) => request(`/notifications/${id}/read`, "POST"),
   markAllNotificationsRead: () => request("/notifications/read-all", "POST"),
+  // Feedback
+  submitFeedback: (data: { message: string; category?: string; subject?: string }) =>
+    request("/feedback", "POST", data),
+  myFeedbacks: () => request("/feedback/me"),
   // AI Assistant Services
   aiSuggestTemplate: (prompt: string, language?: string) =>
     request("/ai/suggest-template", "POST", { prompt, language }),

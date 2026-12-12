@@ -1562,6 +1562,23 @@ async def apply_referral(referral_code: Optional[str], new_user: dict):
 
 SMS_REQUEST_TIMEOUT_SECONDS = 5  # explicit cap — production must never hang
 
+
+def _mask_mobile(mobile: Optional[str]) -> str:
+    digits = re.sub(r"\D", "", str(mobile or ""))
+    if len(digits) <= 4:
+        return "***"
+    return ("*" * (len(digits) - 4)) + digits[-4:]
+
+
+def _mask_email(email: Optional[str]) -> str:
+    raw = str(email or "").strip()
+    if "@" not in raw:
+        return "***"
+    local, domain = raw.split("@", 1)
+    prefix = local[:1] if local else "*"
+    return f"{prefix}***@{domain}"
+
+
 async def send_sms(mobile: str, otp: str) -> None:
     """SMS provider abstraction. Real providers plug in here; when a provider is
     selected but not implemented, the exact required env vars are reported instead
@@ -1569,7 +1586,7 @@ async def send_sms(mobile: str, otp: str) -> None:
     an unreachable provider can never hang the HTTP request."""
     provider = SMS_PROVIDER
     if provider in ("", "console"):
-        logger.info(f"[SMS-CONSOLE] {mobile}: your NyaySetu Pro OTP is {otp}")
+        logger.info(f"[SMS-CONSOLE] Dev OTP generated for {_mask_mobile(mobile)}")
         return
     if provider == "twilio":
         # Example contract — activate only with real credentials from the operator.
@@ -1628,10 +1645,10 @@ async def _issue_otp(mobile: str, kind: str) -> dict:
         except NotImplementedError as e:
             raise HTTPException(501, str(e))
         except (httpx.TimeoutException, TimeoutError) as e:
-            logger.error(f"[OTP] SMS provider timeout for {mobile}: {type(e).__name__}")
+            logger.error(f"[OTP] SMS provider timeout for {_mask_mobile(mobile)}: {type(e).__name__}")
             raise HTTPException(503, "OTP service is temporarily unavailable. Please try again shortly.")
         except Exception as e:
-            logger.error(f"[OTP] SMS provider failure for {mobile}: {type(e).__name__}")
+            logger.error(f"[OTP] SMS provider failure for {_mask_mobile(mobile)}: {type(e).__name__}")
             raise HTTPException(503, "OTP service is temporarily unavailable. Please try again shortly.")
 
     ttl_seconds = await _get_setting("otp_ttl_seconds")
@@ -1645,7 +1662,7 @@ async def _issue_otp(mobile: str, kind: str) -> dict:
             "attempts": 0,
             "last_sent_at": now().isoformat(),
         }, merge=True)
-    logger.info(f"[OTP] {kind} OTP issued to {mobile} via provider '{SMS_PROVIDER}'")
+    logger.info(f"[OTP] {kind} OTP issued for {_mask_mobile(mobile)} via provider '{SMS_PROVIDER}'")
     return {"ttl_seconds": ttl_seconds}
 
 
@@ -1870,7 +1887,7 @@ async def forgot_password(req: ForgotPasswordReq):
         _d = [x async for x in db.collection('users').where(filter=firestore.FieldFilter('email', '==', clean_email)).limit(1).stream()]
         existing = _d[0].to_dict() if _d else None
         if not existing:
-            logger.info(f"[forgot-password] no account for {clean_email} — no reset sent")
+            logger.info(f"[forgot-password] no account for {_mask_email(clean_email)} — no reset sent")
         return {"success": True, "message": "If a matching account exists, a password reset email has been sent."}
 
     if not req.mobile:
@@ -1880,7 +1897,7 @@ async def forgot_password(req: ForgotPasswordReq):
     _d = [x async for x in db.collection('users').where(filter=firestore.FieldFilter('mobile', '==', mobile)).limit(1).stream()]
     existing = _d[0].to_dict() if _d else None
     if not existing:
-        logger.info(f"[forgot-password] no account for {mobile} — no OTP sent")
+        logger.info(f"[forgot-password] no account for {_mask_mobile(mobile)} — no OTP sent")
         return {"success": True, "message": "If a matching account exists, an OTP has been sent."}
     existing["id"] = existing.get("id") or _d[0].id
     if SMS_PROVIDER in ("", "console") and not _DEV_OTP_ALLOWED:
@@ -2601,9 +2618,23 @@ async def _delete_collection_by_user(coll_name: str, user_id: str) -> int:
     if db is None:
         return 0
     deleted = 0
-    async for doc in db.collection(coll_name).where(filter=firestore.FieldFilter("user_id", "==", user_id)).limit(500).stream():
-        await db.collection(coll_name).document(doc.id).delete()
-        deleted += 1
+    seen_ids = set()
+    while True:
+        raw_batch = [
+            doc async for doc in db.collection(coll_name)
+            .where(filter=firestore.FieldFilter("user_id", "==", user_id))
+            .limit(500)
+            .stream()
+        ]
+        batch = [doc for doc in raw_batch if doc.id not in seen_ids]
+        if not batch:
+            break
+        for doc in batch:
+            seen_ids.add(doc.id)
+        await asyncio.gather(*(db.collection(coll_name).document(doc.id).delete() for doc in batch))
+        deleted += len(batch)
+        if len(raw_batch) < 500:
+            break
     return deleted
 
 
@@ -2646,21 +2677,48 @@ async def delete_my_account(response: Response = None, user=Depends(get_user)):
                 db.collection("signup_identity_claims").document(marker_id).delete()
             )
 
-    # Strip PII fields from any coupon claims while preserving claim counts.
+    # Strip PII fields from all coupon claims belonging to this user while preserving claim counts.
     async def _anonymize_coupon_claims():
-        async for doc in db.collection("coupon_claims").where(filter=firestore.FieldFilter("user_id", "==", uid)).limit(50).stream():
-            await db.collection("coupon_claims").document(doc.id).set(
-                {"user_name": None, "user_mobile": None, "user_email": None, "anonymized_at": now_iso},
-                merge=True,
-            )
+        seen_claims = set()
+        while True:
+            claims = [
+                doc async for doc in db.collection("coupon_claims")
+                .where(filter=firestore.FieldFilter("user_id", "==", uid))
+                .limit(500)
+                .stream()
+            ]
+            new_claims = [doc for doc in claims if doc.id not in seen_claims]
+            if not new_claims:
+                break
+            pending = []
+            for doc in new_claims:
+                seen_claims.add(doc.id)
+                if not (doc.to_dict() or {}).get("anonymized_at"):
+                    pending.append(doc)
+            if pending:
+                await asyncio.gather(*(
+                    db.collection("coupon_claims").document(doc.id).set(
+                        {"user_name": None, "user_mobile": None, "user_email": None, "anonymized_at": now_iso},
+                        merge=True,
+                    )
+                    for doc in pending
+                ))
+            if len(claims) < 500 or not pending:
+                break
 
     child_tasks = [
         *marker_tasks,
         _anonymize_coupon_claims(),
-        *(_delete_collection_by_user(c, uid) for c in ("cases", "drafts", "applications", "notifications", "user_sessions", "wallets")),
+        *(_delete_collection_by_user(c, uid) for c in ("cases", "drafts", "applications", "notifications", "feedbacks", "user_sessions", "wallets")),
     ]
     if user.get("mobile"):
-        child_tasks.append(db.collection("otps").document(user["mobile"]).delete())
+        raw_mob = str(user["mobile"]).strip()
+        otp_keys = {raw_mob}
+        dig = re.sub(r"\D", "", raw_mob)
+        if len(dig) == 12 and dig.startswith("91"):
+            otp_keys.add(dig[2:])
+        for k in otp_keys:
+            child_tasks.append(db.collection("otps").document(k).delete())
 
     results = await asyncio.gather(*child_tasks, return_exceptions=True)
     failures = [r for r in results if isinstance(r, Exception)]
@@ -2801,37 +2859,60 @@ async def update_profile(req: ProfileUpdate, user=Depends(get_user)):
 
 @api.get("/clients/lookup")
 async def lookup_client(mobile: str, user=Depends(get_user)):
-    """Search registered clients/users by mobile number."""
-    clean_mobile = re.sub(r"\D", "", mobile)
+    """Search client autofill details strictly within the caller's own saved cases or own profile mobile."""
+    if not rate_limit(f"client_lookup:{user['id']}", 20, 60):
+        raise HTTPException(429, "Too many lookup requests. Please try again later.")
+
+    clean_mobile = re.sub(r"\D", "", mobile or "")
     if clean_mobile.startswith("91") and len(clean_mobile) == 12:
         clean_mobile = clean_mobile[2:]
     if len(clean_mobile) < 10:
         raise HTTPException(400, "Invalid mobile number. Please enter a 10-digit mobile number.")
 
-    _d = [x async for x in db.collection('users').where(filter=firestore.FieldFilter('mobile', '==', clean_mobile)).limit(1).stream()]
-    client_user = _d[0].to_dict() if _d else None
-    if not client_user:
-        _d = [x async for x in db.collection('users').where(filter=firestore.FieldFilter('mobile', '==', mobile)).limit(1).stream()]
-        client_user = _d[0].to_dict() if _d else None
+    def _norm_m(val: Optional[str]) -> str:
+        d = re.sub(r"\D", "", str(val or ""))
+        return d[2:] if len(d) == 12 and d.startswith("91") else d
 
-    if client_user:
+    # Search strictly inside this authenticated user's own saved cases (never expose other users' profiles).
+    matched_case = None
+    best_ts = ""
+    async for snap in db.collection("cases").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).stream():
+        c = snap.to_dict() or {}
+        if _norm_m(c.get("client_mobile")) == clean_mobile:
+            ts = str(c.get("updated_at") or c.get("created_at") or "")
+            if matched_case is None or ts >= best_ts:
+                matched_case = c
+                best_ts = ts
+
+    if matched_case:
         return {
             "found": True,
             "client": {
-                "id": client_user["id"],
-                "name": client_user.get("name"),
-                "mobile": client_user.get("mobile"),
-                "email": client_user.get("email"),
-                "state": client_user.get("state"),
-                "district": client_user.get("district"),
-                "court": client_user.get("court"),
-                "bar_council_no": client_user.get("bar_council_no"),
-            }
+                "name": matched_case.get("client_name") or matched_case.get("party_name"),
+                "mobile": matched_case.get("client_mobile") or clean_mobile,
+                "email": matched_case.get("client_email"),
+                "address": matched_case.get("client_address"),
+                "district": matched_case.get("client_district") or matched_case.get("district_id"),
+            },
         }
+
+    # Self-lookup fallback when querying the signed-in user's own registered mobile number.
+    if _norm_m(user.get("mobile")) == clean_mobile:
+        return {
+            "found": True,
+            "client": {
+                "name": user.get("name"),
+                "mobile": user.get("mobile"),
+                "email": user.get("email"),
+                "address": user.get("permanent_address") or user.get("office_address"),
+                "district": user.get("district"),
+            },
+        }
+
     return {
         "found": False,
         "client": None,
-        "message": f"Client with mobile '{mobile}' not found. You can enter client details manually."
+        "message": f"Client with mobile '{mobile}' not found in your saved cases. You can enter client details manually.",
     }
 
 
@@ -8908,11 +8989,32 @@ async def _delete_user_doc(collection_name: str, target_id: str, user_id: str) -
 
 
 @api.get("/applications/history")
-async def application_history(user=Depends(get_user)):
-    try:
-        items = [_normalize_user_doc(d) async for d in db.collection("applications").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).order_by("created_at", direction=firestore.Query.DESCENDING).limit(200).stream()]
-    except Exception:
-        items = [_normalize_user_doc(d) async for d in db.collection("applications").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).limit(200).stream()]
+async def application_history(case_id: Optional[str] = None, user=Depends(get_user)):
+    uid = user["id"]
+    clean_case_id = (case_id or "").strip() or None
+    if clean_case_id:
+        try:
+            items = [
+                _normalize_user_doc(d)
+                async for d in db.collection("applications")
+                .where(filter=firestore.FieldFilter("user_id", "==", uid))
+                .where(filter=firestore.FieldFilter("case_id", "==", clean_case_id))
+                .limit(200)
+                .stream()
+            ]
+        except Exception:
+            items = [
+                _normalize_user_doc(d)
+                async for d in db.collection("applications")
+                .where(filter=firestore.FieldFilter("user_id", "==", uid))
+                .stream()
+            ]
+            items = [a for a in items if str(a.get("case_id") or "") == clean_case_id][:200]
+    else:
+        try:
+            items = [_normalize_user_doc(d) async for d in db.collection("applications").where(filter=firestore.FieldFilter("user_id", "==", uid)).order_by("created_at", direction=firestore.Query.DESCENDING).limit(200).stream()]
+        except Exception:
+            items = [_normalize_user_doc(d) async for d in db.collection("applications").where(filter=firestore.FieldFilter("user_id", "==", uid)).limit(200).stream()]
     items.sort(key=lambda a: a.get("updated_at") or a.get("created_at", ""), reverse=True)
     return items
 
@@ -9730,11 +9832,33 @@ async def save_draft(req: DraftSave, user=Depends(get_user)):
 
 
 @api.get("/drafts")
-async def list_drafts(user=Depends(get_user)):
+async def list_drafts(case_id: Optional[str] = None, user=Depends(get_user)):
+    uid = user["id"]
+    clean_case_id = (case_id or "").strip() or None
+    if clean_case_id:
+        try:
+            items = [
+                _normalize_user_doc(d)
+                async for d in db.collection("drafts")
+                .where(filter=firestore.FieldFilter("user_id", "==", uid))
+                .where(filter=firestore.FieldFilter("case_id", "==", clean_case_id))
+                .limit(100)
+                .stream()
+            ]
+        except Exception:
+            items = [
+                _normalize_user_doc(d)
+                async for d in db.collection("drafts")
+                .where(filter=firestore.FieldFilter("user_id", "==", uid))
+                .stream()
+            ]
+            items = [d for d in items if str(d.get("case_id") or "") == clean_case_id][:100]
+        items.sort(key=lambda d: d.get("updated_at") or "", reverse=True)
+        return items
     try:
-        items = [_normalize_user_doc(d) async for d in db.collection('drafts').where(filter=firestore.FieldFilter('user_id', '==', user["id"])).order_by('updated_at', direction=firestore.Query.DESCENDING).limit(50).stream()]
+        items = [_normalize_user_doc(d) async for d in db.collection('drafts').where(filter=firestore.FieldFilter('user_id', '==', uid)).order_by('updated_at', direction=firestore.Query.DESCENDING).limit(50).stream()]
     except Exception:
-        items = [_normalize_user_doc(d) async for d in db.collection('drafts').where(filter=firestore.FieldFilter('user_id', '==', user["id"])).limit(50).stream()]
+        items = [_normalize_user_doc(d) async for d in db.collection('drafts').where(filter=firestore.FieldFilter('user_id', '==', uid)).limit(50).stream()]
         items.sort(key=lambda d: d.get("updated_at") or "", reverse=True)
     return items
 
@@ -9846,6 +9970,107 @@ async def create_announcement(req: AnnouncementReq, user=Depends(get_user)):
     }
     await db.collection('notifications').document(notif_id).set(doc)
     return {"success": True, "notification": doc}
+
+
+# ============================================================
+# USER FEEDBACK & ADMIN REPLIES
+# ============================================================
+
+IST_TZ = timezone(timedelta(hours=5, minutes=30))
+FEEDBACK_CATEGORIES = {"general", "feature", "bug", "template", "other"}
+
+
+def _iso_month_ist(ts: Optional[str]) -> Optional[str]:
+    """Extract YYYY-MM in IST (+05:30) from an ISO-8601 timestamp string."""
+    if not ts or not isinstance(ts, str):
+        return None
+    s = ts.strip()
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(IST_TZ).strftime("%Y-%m")
+    except Exception:
+        return s[:7] if len(s) >= 7 and s[4] == "-" else None
+
+
+class FeedbackSubmitReq(BaseModel):
+    message: str
+    category: Optional[str] = "general"
+    subject: Optional[str] = None
+
+
+class FeedbackReplyReq(BaseModel):
+    reply: str
+
+
+@api.post("/feedback")
+async def submit_feedback(req: FeedbackSubmitReq, user=Depends(get_user)):
+    """Submit private feedback visible only to NyaySetu Pro administrators."""
+    if db is None:
+        raise HTTPException(503, "Database service unavailable")
+    if not rate_limit(f"feedback:{user['id']}", 10, 300):
+        raise HTTPException(429, "Too many feedback submissions. Please wait a few minutes.")
+
+    clean_message = (req.message or "").strip()
+    if len(clean_message) < 3:
+        raise HTTPException(400, "Feedback message must be at least 3 characters.")
+    if len(clean_message) > 3000:
+        raise HTTPException(400, "Feedback message must be under 3000 characters.")
+
+    clean_subject = (req.subject or "").strip()[:200]
+    cat = (req.category or "general").strip().lower()
+    if cat not in FEEDBACK_CATEGORIES:
+        cat = "other"
+
+    fb_id = f"fb_{uuid.uuid4().hex[:12]}"
+    ts = now().isoformat()
+    doc = {
+        "id": fb_id,
+        "user_id": user["id"],
+        "user_name": user.get("name") or user.get("first_name") or user.get("advocate_name_en") or user.get("advocate_name_gu") or "",
+        "user_mobile": user.get("mobile") or "",
+        "user_email": user.get("email") or "",
+        "category": cat,
+        "subject": clean_subject,
+        "message": clean_message,
+        "status": "open",
+        "admin_reply": None,
+        "replied_at": None,
+        "replied_by": None,
+        "replied_by_name": None,
+        "notification_id": None,
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    await db.collection("feedbacks").document(fb_id).set(doc)
+    return {"success": True, "feedback": doc}
+
+
+@api.get("/feedback/me")
+async def list_my_feedback(user=Depends(get_user)):
+    """Return ONLY the authenticated user's own submitted feedback and admin replies."""
+    if db is None:
+        raise HTTPException(503, "Database service unavailable")
+    try:
+        items = [
+            _normalize_user_doc(d)
+            async for d in db.collection("feedbacks")
+            .where(filter=firestore.FieldFilter("user_id", "==", user["id"]))
+            .order_by("created_at", direction=firestore.Query.DESCENDING)
+            .limit(100)
+            .stream()
+        ]
+    except Exception:
+        items = [
+            _normalize_user_doc(d)
+            async for d in db.collection("feedbacks")
+            .where(filter=firestore.FieldFilter("user_id", "==", user["id"]))
+            .limit(100)
+            .stream()
+        ]
+    items.sort(key=lambda f: f.get("created_at") or "", reverse=True)
+    return {"feedbacks": items}
 
 
 # ============================================================
@@ -10536,51 +10761,386 @@ async def admin_logout(
     return {"success": True, "message": "Logged out"}
 
 
+def _is_paid_transaction(tx: dict) -> bool:
+    """Return True only for genuine non-mock paid plan purchases (never coupons/bonuses/credit deductions)."""
+    if not isinstance(tx, dict) or tx.get("mock") is True:
+        return False
+    status = str(tx.get("status") or "").strip().lower()
+    if status not in ("success", "paid", "captured", "completed"):
+        return False
+    t_type = str(tx.get("type") or "").strip().lower()
+    if t_type in ("launch_promo_grant", "signup_bonus", "referral_bonus", "document", "refund", "admin_adjust", "credit_used"):
+        return False
+    try:
+        amt = float(tx.get("amount") or 0)
+    except (TypeError, ValueError):
+        return False
+    if amt <= 0:
+        return False
+    return (
+        str(tx.get("provider") or "").lower() == "razorpay"
+        or bool(tx.get("razorpay_payment_id"))
+        or bool(tx.get("razorpay_order_id"))
+        or bool(tx.get("plan_id") and t_type in ("", "purchase", "payment", "plan_purchase"))
+    )
+
+
+def _normalize_month_filter(month: Optional[str]) -> Optional[str]:
+    m = (month or "").strip().lower()
+    if not m or m == "all":
+        return None
+    if m in ("30d", "last_30d"):
+        return "30d"
+    if re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", m):
+        return m
+    raise HTTPException(400, "Invalid month parameter. Expected YYYY-MM, 30d, or all.")
+
+
+def _month_label_ist(month_key: str) -> str:
+    try:
+        y, m = month_key.split("-")
+        return datetime(int(y), int(m), 1).strftime("%b %Y")
+    except Exception:
+        return month_key
+
+
+def _matches_period(ts: Optional[str], norm_month: Optional[str], cutoff_30d: str) -> bool:
+    if norm_month is None:
+        return True
+    if norm_month == "30d":
+        if not ts:
+            return False
+        s = str(ts).strip()
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            c_dt = datetime.fromisoformat(cutoff_30d.replace("Z", "+00:00"))
+            return dt.astimezone(timezone.utc) >= c_dt.astimezone(timezone.utc)
+        except Exception:
+            return s >= cutoff_30d
+    return _iso_month_ist(ts) == norm_month
+
+
+def _sanitize_public_user(u: dict) -> dict:
+    return {k: v for k, v in u.items() if k not in ("_id", "password_hash")}
+
+
+async def _stream_all_dicts(collection_name: str) -> list[dict]:
+    if db is None:
+        return []
+    out = []
+    async for d in db.collection(collection_name).stream():
+        doc = d.to_dict() or {}
+        if not doc.get("id"):
+            doc["id"] = d.id
+        doc.pop("_id", None)
+        out.append(doc)
+    return out
+
+
+DASHBOARD_METRICS = {
+    "users", "recent_users_30d", "cases", "documents",
+    "credits", "payments", "transactions", "feedbacks",
+}
+
+
 @admin_api.get("/dashboard/stats")
-async def admin_dashboard_stats(admin=Depends(get_admin)):
-    """Aggregate real statistics from MongoDB for the admin dashboard."""
-    # Total users
-    total_users = (await db.collection('users').count().get())[0][0].value
-
-    # Active users (users who have at least one case or application)
-    # Simple proxy: users created in the last 30 days
+async def admin_dashboard_stats(month: Optional[str] = None, admin=Depends(get_admin)):
+    """Aggregate all-time, 30-day, and month-wise statistics from Firestore for the admin dashboard."""
+    if db is None:
+        raise HTTPException(503, "Database service unavailable")
+    norm_month = _normalize_month_filter(month)
+    now_ist = now().astimezone(IST_TZ)
+    current_month_key = now_ist.strftime("%Y-%m")
     thirty_days_ago = (now() - timedelta(days=30)).isoformat()
-    recent_users_count = (await db.collection('users').where(filter=firestore.FieldFilter('created_at', '>=', thirty_days_ago)).count().get())[0][0].value
 
-    # Total cases
-    total_cases = (await db.collection('cases').count().get())[0][0].value
+    # ponytail: in-memory monthly aggregation assumes <50k total docs; upgrade to pre-aggregated daily rollups at larger scale
+    users, cases, applications, wallets, transactions, feedbacks = await asyncio.gather(
+        _stream_all_dicts("users"),
+        _stream_all_dicts("cases"),
+        _stream_all_dicts("applications"),
+        _stream_all_dicts("wallets"),
+        _stream_all_dicts("transactions"),
+        _stream_all_dicts("feedbacks"),
+    )
 
-    # Total documents generated (applications collection)
-    total_documents = (await db.collection('applications').count().get())[0][0].value
+    total_users = len(users)
+    recent_users_30d = sum(1 for u in users if _matches_period(u.get("created_at"), "30d", thirty_days_ago))
+    total_cases = len(cases)
+    total_documents = len(applications)
+    total_credits_consumed = sum(int(w.get("total_used") or 0) for w in wallets)
+    total_transactions = len(transactions)
 
-    # Total credits consumed — sum of total_used across all wallets
-    credits_pipeline = [
-        {"$group": {"_id": None, "total": {"$sum": "$total_used"}}}
-    ]
-    credits_result = [{'total': sum([d.to_dict().get('total_used', 0) async for d in db.collection('wallets').stream()])}]
-    total_credits_consumed = credits_result[0]["total"] if credits_result else 0
+    paid_txns = [tx for tx in transactions if _is_paid_transaction(tx)]
+    total_revenue_inr = round(sum(float(tx.get("amount") or 0) for tx in paid_txns), 2)
+    paid_payments_count = len(paid_txns)
 
-    # Total transactions
-    total_transactions = (await db.collection('transactions').count().get())[0][0].value
+    total_feedbacks = len(feedbacks)
+    open_feedbacks = sum(1 for fb in feedbacks if fb.get("status") != "replied")
+    replied_feedbacks = sum(1 for fb in feedbacks if fb.get("status") == "replied")
 
-    # Recent users (last 10)
-    recent_users_cursor = db.collection('users').order_by('created_at', direction=firestore.Query.DESCENDING).limit(10).stream()
-    recent_users = [d.to_dict() async for d in recent_users_cursor]
+    # Build month-by-month summary table (IST months)
+    month_buckets: dict[str, dict] = {}
 
-    # Recent applications (last 10)
-    recent_apps_cursor = db.collection('applications').order_by('created_at', direction=firestore.Query.DESCENDING).limit(10).stream()
-    recent_applications = [d.to_dict() async for d in recent_apps_cursor]
+    def _bucket(mk: Optional[str]) -> Optional[dict]:
+        if not mk:
+            return None
+        b = month_buckets.get(mk)
+        if b is None:
+            b = {
+                "month": mk,
+                "label": _month_label_ist(mk),
+                "new_users": 0,
+                "cases_created": 0,
+                "documents_generated": 0,
+                "credits_consumed": 0,
+                "payments_count": 0,
+                "revenue_inr": 0.0,
+                "transactions_count": 0,
+                "feedbacks_count": 0,
+            }
+            month_buckets[mk] = b
+        return b
+
+    _bucket(current_month_key)
+    for u in users:
+        b = _bucket(_iso_month_ist(u.get("created_at")))
+        if b:
+            b["new_users"] += 1
+    for c in cases:
+        b = _bucket(_iso_month_ist(c.get("created_at")))
+        if b:
+            b["cases_created"] += 1
+    for a in applications:
+        b = _bucket(_iso_month_ist(a.get("created_at")))
+        if b:
+            b["documents_generated"] += 1
+    for tx in transactions:
+        b = _bucket(_iso_month_ist(tx.get("created_at")))
+        if b:
+            b["transactions_count"] += 1
+            if str(tx.get("type") or "").lower() == "document" and int(tx.get("credits") or 0) < 0:
+                b["credits_consumed"] += abs(int(tx.get("credits") or 0))
+            if _is_paid_transaction(tx):
+                b["payments_count"] += 1
+                b["revenue_inr"] = round(b["revenue_inr"] + float(tx.get("amount") or 0), 2)
+    for fb in feedbacks:
+        b = _bucket(_iso_month_ist(fb.get("created_at")))
+        if b:
+            b["feedbacks_count"] += 1
+
+    available_months = sorted(month_buckets.keys(), reverse=True)
+    monthly_summary = [month_buckets[m] for m in available_months]
+
+    # Period-filtered summary (equals All Time when norm_month is None)
+    f_users = [u for u in users if _matches_period(u.get("created_at"), norm_month, thirty_days_ago)]
+    f_cases = [c for c in cases if _matches_period(c.get("created_at"), norm_month, thirty_days_ago)]
+    f_apps = [a for a in applications if _matches_period(a.get("created_at"), norm_month, thirty_days_ago)]
+    f_txns = [tx for tx in transactions if _matches_period(tx.get("created_at"), norm_month, thirty_days_ago)]
+    f_paid = [tx for tx in paid_txns if _matches_period(tx.get("created_at"), norm_month, thirty_days_ago)]
+    f_fbs = [fb for fb in feedbacks if _matches_period(fb.get("created_at"), norm_month, thirty_days_ago)]
+
+    if norm_month is None:
+        f_credits_consumed = total_credits_consumed
+    else:
+        f_credits_consumed = sum(
+            abs(int(tx.get("credits") or 0))
+            for tx in f_txns
+            if str(tx.get("type") or "").lower() == "document" and int(tx.get("credits") or 0) < 0
+        )
+
+    filtered = {
+        "month": norm_month or "all",
+        "label": "Last 30 Days" if norm_month == "30d" else (_month_label_ist(norm_month) if norm_month else "All Time"),
+        "users_count": len(f_users),
+        "cases_count": len(f_cases),
+        "documents_count": len(f_apps),
+        "credits_consumed": f_credits_consumed,
+        "transactions_count": len(f_txns),
+        "payments_count": len(f_paid),
+        "revenue_inr": round(sum(float(tx.get("amount") or 0) for tx in f_paid), 2),
+        "feedbacks_count": len(f_fbs),
+        "open_feedbacks": sum(1 for fb in f_fbs if fb.get("status") != "replied"),
+    }
+
+    f_users.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    f_apps.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    f_paid.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+
+    user_lookup = {u["id"]: _sanitize_public_user(u) for u in users if u.get("id")}
+    recent_users = [_sanitize_public_user(u) for u in f_users[:10]]
+    recent_applications = []
+    for a in f_apps[:10]:
+        owner = user_lookup.get(a.get("user_id")) or {}
+        recent_applications.append({
+            **a,
+            "user_name": owner.get("name"),
+            "user_mobile": owner.get("mobile"),
+            "user_email": owner.get("email"),
+        })
+    recent_payments = []
+    for p in f_paid[:10]:
+        owner = user_lookup.get(p.get("user_id")) or {}
+        recent_payments.append({
+            **p,
+            "user_name": owner.get("name"),
+            "user_mobile": owner.get("mobile"),
+            "user_email": owner.get("email"),
+        })
 
     return {
         "total_users": total_users,
-        "recent_users_30d": recent_users_count,
+        "recent_users_30d": recent_users_30d,
         "total_cases": total_cases,
         "total_documents_generated": total_documents,
         "total_credits_consumed": total_credits_consumed,
         "total_transactions": total_transactions,
+        "total_revenue_inr": total_revenue_inr,
+        "paid_payments_count": paid_payments_count,
+        "total_feedbacks": total_feedbacks,
+        "open_feedbacks": open_feedbacks,
+        "replied_feedbacks": replied_feedbacks,
+        "selected_month": norm_month or "all",
+        "available_months": available_months,
+        "monthly_summary": monthly_summary,
+        "filtered": filtered,
         "recent_users": recent_users,
         "recent_applications": recent_applications,
+        "recent_payments": recent_payments,
     }
+
+
+async def _admin_metric_drilldown(
+    *,
+    metric: str,
+    month: Optional[str] = None,
+    q: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> dict:
+    if db is None:
+        raise HTTPException(503, "Database service unavailable")
+    clean_metric = (metric or "").strip().lower()
+    if clean_metric not in DASHBOARD_METRICS:
+        raise HTTPException(400, f"Invalid metric '{metric}'.")
+
+    effective_month = month
+    if clean_metric == "recent_users_30d" and (not effective_month or effective_month == "all"):
+        effective_month = "30d"
+    norm_month = _normalize_month_filter(effective_month)
+    thirty_days_ago = (now() - timedelta(days=30)).isoformat()
+    search_term = (q or "").strip().lower()
+
+    coll_map = {
+        "users": "users",
+        "recent_users_30d": "users",
+        "cases": "cases",
+        "documents": "applications",
+        "credits": "transactions",
+        "payments": "transactions",
+        "transactions": "transactions",
+        "feedbacks": "feedbacks",
+    }
+    raw_items = await _stream_all_dicts(coll_map[clean_metric])
+
+    if clean_metric == "payments":
+        raw_items = [tx for tx in raw_items if _is_paid_transaction(tx)]
+    elif clean_metric == "credits":
+        raw_items = [
+            tx for tx in raw_items
+            if str(tx.get("type") or "").lower() == "document" and int(tx.get("credits") or 0) < 0
+        ]
+
+    period_items = [it for it in raw_items if _matches_period(it.get("created_at"), norm_month, thirty_days_ago)]
+
+    if clean_metric in ("users", "recent_users_30d"):
+        enriched = [_sanitize_public_user(u) for u in period_items]
+    else:
+        owner_ids = {it.get("user_id") for it in period_items if it.get("user_id")}
+        owners = await _admin_owner_map(owner_ids)
+        enriched = []
+        for it in period_items:
+            row = dict(it)
+            row.pop("password_hash", None)
+            owner = owners.get(it.get("user_id")) or {}
+            if owner:
+                row.setdefault("user_name", owner.get("name"))
+                row.setdefault("user_mobile", owner.get("mobile"))
+                row.setdefault("user_email", owner.get("email"))
+                row["owner"] = owner
+            enriched.append(row)
+
+    if search_term:
+        enriched = [
+            row for row in enriched
+            if search_term in " ".join(str(row.get(k) or "") for k in (
+                "id", "name", "mobile", "email", "user_name", "user_mobile", "user_email",
+                "case_number", "party_name", "nickname", "template_name", "plan_name",
+                "razorpay_payment_id", "razorpay_order_id", "subject", "message", "status", "type"
+            )).lower()
+        ]
+
+    enriched.sort(key=lambda x: str(x.get("created_at") or x.get("updated_at") or ""), reverse=True)
+    eff_limit = min(max(limit, 1), 200)
+    eff_offset = max(offset, 0)
+    paged = enriched[eff_offset:eff_offset + eff_limit]
+
+    resp: dict = {
+        "metric": clean_metric,
+        "month": norm_month or "all",
+        "total": len(enriched),
+        "items": paged,
+        "limit": eff_limit,
+        "offset": eff_offset,
+        "total_pages": math.ceil(len(enriched) / eff_limit) if enriched else 1,
+    }
+    if clean_metric in ("payments", "transactions"):
+        resp["total_revenue_inr"] = round(
+            sum(float(x.get("amount") or 0) for x in enriched if _is_paid_transaction(x)), 2
+        )
+    if clean_metric == "credits":
+        resp["total_credits_consumed"] = sum(abs(int(x.get("credits") or 0)) for x in enriched)
+    return resp
+
+
+@admin_api.get("/dashboard/details")
+async def admin_dashboard_details(
+    metric: str,
+    month: Optional[str] = None,
+    q: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+    admin=Depends(get_admin),
+):
+    """Drill-down endpoint powering clickable admin dashboard stat cards and monthly summary cells."""
+    return await _admin_metric_drilldown(
+        metric=metric,
+        month=month,
+        q=(search or q),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@admin_api.get("/payments")
+async def admin_list_payments(
+    month: Optional[str] = None,
+    q: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+    admin=Depends(get_admin),
+):
+    """List verified paid transactions with month filtering and INR sum."""
+    return await _admin_metric_drilldown(
+        metric="payments",
+        month=month,
+        q=(search or q),
+        limit=limit,
+        offset=offset,
+    )
 
 # ============================================================
 # USERS ADMIN API
@@ -10598,6 +11158,7 @@ async def admin_list_users(
     role: Optional[str] = None,
     user_type: Optional[str] = None,
     provider: Optional[str] = None,
+    month: Optional[str] = None,
     sort_by: str = "created_at",
     sort_order: str = "desc",
     admin=Depends(require_super_admin),
@@ -10639,10 +11200,12 @@ async def admin_list_users(
     sort_direction = -1 if sort_order.lower() in ("desc", "-1") else 1
     sort_field = sort_by if sort_by in ("created_at", "updated_at", "name", "email", "mobile", "user_type") else "created_at"
 
-    all_items = [d.to_dict() async for d in db.collection('users').stream()]
+    norm_month = _normalize_month_filter(month)
+    thirty_days_ago = (now() - timedelta(days=30)).isoformat()
+    all_items = [_sanitize_public_user(d.to_dict() or {}) async for d in db.collection('users').stream()]
     filtered_items = []
     for item in all_items:
-        match = True
+        match = _matches_period(item.get("created_at"), norm_month, thirty_days_ago)
         if status and status != "all":
             if status == "active":
                 if not item.get("active", True) or item.get("status") in ("suspended", "banned"):
@@ -11162,11 +11725,157 @@ async def admin_audit_logs(
 
 
 async def _admin_owner_map(user_ids: set) -> dict:
-    """Batch-fetch public user info for a set of case owner ids."""
-    if not user_ids:
+    """Batch-fetch public user info (chunked for Firestore IN-query limit, never exposes hashes)."""
+    clean_ids = [uid for uid in user_ids if uid]
+    if not clean_ids or db is None:
         return {}
-    docs = [d.to_dict() async for d in db.collection('users').where(filter=firestore.FieldFilter('id', 'in', list(user_ids))).stream()]
-    return {u["id"]: u for u in docs}
+    out: dict = {}
+    for i in range(0, len(clean_ids), 30):
+        chunk = clean_ids[i:i + 30]
+        docs = [d.to_dict() async for d in db.collection('users').where(filter=firestore.FieldFilter('id', 'in', chunk)).stream()]
+        for u in docs:
+            uid = u.get("id")
+            if uid:
+                out[uid] = {k: v for k, v in u.items() if k not in ("_id", "password_hash")}
+    return out
+
+
+# ============================================================
+# FEEDBACK ADMIN API
+# ============================================================
+
+@admin_api.get("/feedback")
+async def admin_list_feedback(
+    status: str = "all",
+    category: Optional[str] = None,
+    q: Optional[str] = None,
+    search: Optional[str] = None,
+    month: Optional[str] = None,
+    page: int = 1,
+    page_size: int = 25,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None,
+    admin=Depends(get_admin),
+):
+    """List user feedback items for admins only with filtering and counts."""
+    if db is None:
+        raise HTTPException(503, "Database service unavailable")
+    all_items = [_normalize_user_doc(d) async for d in db.collection("feedbacks").stream()]
+
+    month_filtered = [
+        fb for fb in all_items
+        if not (month and month != "all") or _iso_month_ist(fb.get("created_at")) == month
+    ]
+    open_count = sum(1 for fb in month_filtered if fb.get("status") != "replied")
+    replied_count = sum(1 for fb in month_filtered if fb.get("status") == "replied")
+
+    search_term = (search or q or "").strip().lower()
+    filtered = []
+    for fb in month_filtered:
+        if status and status != "all":
+            if status == "open" and fb.get("status") == "replied":
+                continue
+            if status == "replied" and fb.get("status") != "replied":
+                continue
+        if category and category != "all" and (fb.get("category") or "").lower() != category.lower():
+            continue
+        if search_term:
+            hay = " ".join(str(fb.get(k) or "") for k in (
+                "id", "user_id", "user_name", "user_mobile", "user_email", "subject", "message", "admin_reply", "category"
+            )).lower()
+            if search_term not in hay:
+                continue
+        filtered.append(fb)
+
+    filtered.sort(key=lambda fb: fb.get("created_at") or "", reverse=True)
+
+    eff_limit = min(max(limit if limit is not None else page_size, 1), 200)
+    eff_offset = offset if offset is not None else (max(page, 1) - 1) * eff_limit
+    eff_page = (eff_offset // eff_limit) + 1
+    paged = filtered[eff_offset:eff_offset + eff_limit]
+
+    owners = await _admin_owner_map({fb.get("user_id") for fb in paged})
+    for fb in paged:
+        if fb.get("user_id") in owners:
+            fb["user"] = owners[fb["user_id"]]
+
+    return {
+        "feedbacks": paged,
+        "items": paged,
+        "total": len(filtered),
+        "total_all": len(month_filtered),
+        "open_count": open_count,
+        "replied_count": replied_count,
+        "page": eff_page,
+        "page_size": eff_limit,
+        "limit": eff_limit,
+        "offset": eff_offset,
+        "total_pages": math.ceil(len(filtered) / eff_limit) if filtered else 1,
+    }
+
+
+@admin_api.post("/feedback/{feedback_id}/reply")
+async def admin_reply_feedback(feedback_id: str, req: FeedbackReplyReq, admin=Depends(get_admin)):
+    """Answer a user's feedback and deliver the answer directly into the user's notifications."""
+    if db is None:
+        raise HTTPException(503, "Database service unavailable")
+    clean_reply = (req.reply or "").strip()
+    if not clean_reply:
+        raise HTTPException(400, "Reply message cannot be empty.")
+    if len(clean_reply) > 3000:
+        raise HTTPException(400, "Reply message must be under 3000 characters.")
+
+    fb_ref = db.collection("feedbacks").document(feedback_id)
+    fb_snap = await fb_ref.get()
+    if not fb_snap.exists:
+        raise HTTPException(404, "Feedback not found")
+    fb = fb_snap.to_dict() or {}
+
+    ts = now().isoformat()
+    notif_id = f"notif_fb_{feedback_id}_{uuid.uuid4().hex[:6]}"
+    admin_name = admin.get("name") or admin.get("email") or "NyaySetu Pro Team"
+
+    updates = {
+        "admin_reply": clean_reply,
+        "status": "replied",
+        "replied_at": ts,
+        "replied_by": admin.get("id"),
+        "replied_by_name": admin_name,
+        "notification_id": notif_id,
+        "updated_at": ts,
+    }
+    await fb_ref.set(updates, merge=True)
+    updated_fb = {**fb, "id": feedback_id, **updates}
+
+    notif_doc = None
+    target_uid = fb.get("user_id")
+    if target_uid:
+        subj = (fb.get("subject") or "").strip()
+        title = f"Reply to your feedback: {subj}" if subj else "Reply to your feedback"
+        notif_doc = {
+            "id": notif_id,
+            "user_id": target_uid,
+            "title": title,
+            "message": clean_reply,
+            "type": "feedback_reply",
+            "feedback_id": feedback_id,
+            "priority": "high",
+            "link": "/feedback",
+            "read": False,
+            "created_at": ts,
+            "created_by": admin.get("id") or "admin",
+        }
+        await db.collection("notifications").document(notif_id).set(notif_doc)
+
+    await create_admin_audit_log(
+        admin=admin,
+        action="feedback_replied",
+        entity_type="feedback",
+        entity_id=feedback_id,
+        old_value={"status": fb.get("status"), "admin_reply": fb.get("admin_reply")},
+        new_value={"status": "replied", "admin_reply": clean_reply, "notification_id": notif_id},
+    )
+    return {"success": True, "feedback": updated_fb, "notification": notif_doc}
 
 
 # ============================================================
@@ -11316,6 +12025,7 @@ async def admin_list_cases(
     user_id: Optional[str] = None,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
+    month: Optional[str] = None,
     sort_by: str = "updated_at",
     sort_order: str = "desc",
     admin=Depends(get_admin),
@@ -11375,8 +12085,12 @@ async def admin_list_cases(
     )
     
     # In-memory filtering because Firestore lacks complex $or and regex
+    norm_month = _normalize_month_filter(month)
+    thirty_days_ago = (now() - timedelta(days=30)).isoformat()
     filtered = []
     for c in items:
+        if not _matches_period(c.get("created_at"), norm_month, thirty_days_ago):
+            continue
         # Status filter
         if status != "all":
             if status == "active" and c.get("status") == "archived":

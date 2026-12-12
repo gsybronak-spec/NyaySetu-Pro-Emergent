@@ -374,12 +374,13 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
         // Flat client details (D3)
         update("client_mobile", c.mobile || searchMobile.trim());
         if (c.email) update("client_email", c.email);
+        if (c.address && !form.client_address) update("client_address", c.address);
         // Prefill admin-configured fields via autofill_map against CLIENT context (D1)
         const ctx: Record<string, string | undefined> = {
           name: c.name || form.party_name || undefined,
           mobile: c.mobile || searchMobile.trim() || undefined,
           email: c.email || form.client_email || undefined,
-          address: form.client_address || undefined,
+          address: c.address || form.client_address || undefined,
           district: c.district || undefined,
         };
         setCustomValues((prev) => {

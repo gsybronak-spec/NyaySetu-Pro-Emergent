@@ -37,7 +37,7 @@ export default function UserGuideScreen() {
   const tabs: { key: GuideTab; labelGu: string; labelEn: string; icon: keyof typeof Ionicons.glyphMap }[] = [
     { key: "quickstart", labelGu: "ઝડપી શરૂઆત", labelEn: "Quick Tour", icon: "rocket-outline" },
     { key: "cases", labelGu: "કેસ મેનેજમેન્ટ", labelEn: "Case System", icon: "briefcase-outline" },
-    { key: "templates", labelGu: "૨૬ કાનૂની નમૂનાઓ", labelEn: "Templates", icon: "document-text-outline" },
+    { key: "templates", labelGu: "કાનૂની નમૂનાઓ", labelEn: "Templates", icon: "document-text-outline" },
     { key: "pdf", labelGu: "કોર્ટ PDF પ્રિન્ટ", labelEn: "PDF Guidelines", icon: "print-outline" },
     { key: "wallet", labelGu: "વોલેટ અને પ્લાન્સ", labelEn: "Wallet & Plans", icon: "wallet-outline" },
     { key: "faq", labelGu: "વારંવાર પૂછાતા પ્રશ્નો", labelEn: "FAQs", icon: "help-circle-outline" },
@@ -138,7 +138,7 @@ export default function UserGuideScreen() {
                 <View style={styles.heroBadge}>
                   <Ionicons name="sparkles" size={13} color="#C5A059" />
                   <Text style={{ color: "#C5A059", fontSize: 11, fontWeight: "800", marginLeft: 4 }}>
-                    {ui("Court-Ready Legal Applications in 1 Minute", "૧ મિનિટમાં કોર્ટ-માન્ય કાનૂની અરજી")}
+                    {ui("Draft Legal Applications in 1 Minute", "૧ મિનિટમાં ફોર્મેટ થયેલ કાનૂની અરજી")}
                   </Text>
                 </View>
                 <Text style={styles.heroTitle}>{ui("Welcome to NyaySetu Pro", "ન્યાયસેતુ પ્રો માં આપનું સ્વાગત છે")}</Text>
@@ -193,8 +193,8 @@ export default function UserGuideScreen() {
                   <Text style={[styles.stepTitle, { color: colors.onSurface }]}>{ui("Download & Share PDF", "પ્રિન્ટ / વોટ્સએપ કરો")}</Text>
                   <Text style={[styles.stepDesc, { color: colors.muted }]}>
                     {ui(
-                      "Download court-compliant PDFs with 40mm filing margins straight to your phone or print immediately.",
-                      "૪૦mm ડાબા માર્જિન સાથે કોર્ટ-માન્ય PDF તરત ડાઉનલોડ કરો અથવા સીધી પ્રિન્ટ કાઢો."
+                      "Download formatted PDFs with 40mm filing margins straight to your phone or print immediately.",
+                      "૪૦mm ડાબા માર્જિન સાથે ફોર્મેટ થયેલ PDF તરત ડાઉનલોડ કરો અથવા સીધી પ્રિન્ટ કાઢો."
                     )}
                   </Text>
                 </View>
@@ -311,11 +311,11 @@ export default function UserGuideScreen() {
 
           {activeTab === "pdf" && (
             <View>
-              <Text style={[styles.sectionHeading, { color: colors.onSurface }]}>{ui("Court-Compliant PDF Guidelines", "કોર્ટ-માન્ય PDF પ્રિન્ટિંગ નિયમો")}</Text>
+              <Text style={[styles.sectionHeading, { color: colors.onSurface }]}>{ui("Legal PDF Formatting Guidelines", "કાનૂની PDF ફોર્મેટિંગ નિયમો")}</Text>
               <Text style={[styles.sectionSub, { color: colors.muted }]}>
                 {ui(
-                  "PDFs are generated with filing margins and legal typography conforming to Gujarat court standards.",
-                  "ગુજરાતની અદાલતોના ફાઇલિંગ નિયમ અનુસાર ચોક્કસ માર્જિન અને લેઆઉટ સાથે પીડીએફ જનરેટ થાય છે."
+                  "PDFs are generated with 40mm left margins and legal typography suited for Indian legal filings.",
+                  "ભારતીય કોર્ટ ફાઇલિંગ પ્રથા મુજબ ૪૦mm ડાબો માર્જિન અને સ્પષ્ટ કાનૂની ફોર્મેટિંગ સાથે PDF જનરેટ થાય છે."
                 )}
               </Text>
 
@@ -382,11 +382,11 @@ export default function UserGuideScreen() {
               <Text style={[styles.sectionHeading, { color: colors.onSurface }]}>{ui("Frequently Asked Questions", "વારંવાર પૂછાતા પ્રશ્નો")}</Text>
 
               <View style={[styles.faqCard, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
-                <Text style={[styles.faqQ, { color: colors.onSurface }]}>{ui("1. Are generated PDFs court-compliant?", "૧. શું આ PDF કોર્ટમાં કાયદેસર રીતે રજૂ કરી શકાય?")}</Text>
+                <Text style={[styles.faqQ, { color: colors.onSurface }]}>{ui("1. How are generated PDFs formatted?", "૧. જનરેટ થયેલી PDF કેવી રીતે ફોર્મેટ થાય છે?")}</Text>
                 <Text style={[styles.faqA, { color: colors.muted }]}>
                   {ui(
-                    "Yes. Templates follow Gujarat court filing standards (40mm left margin, legal page size, and authentic legal drafting).",
-                    "હા, ૧૦૦% માન્ય છે. ન્યાયસેતુ પ્રોની તમામ અરજીઓ ગુજરાત હાઇકોર્ટ અને ડિસ્ટ્રિક્ટ કોર્ટ્સના લીગલ ફાઇલિંગ રૂલ્સ (૪૦mm ડાબો માર્જિન, લીગલ સાઈઝ પેપર, કોર્ટ માન્ય ગુજરાતી કાનૂની પરિભાષા) અનુસાર બનેલી છે."
+                    "Templates use structured legal layout with a 40mm left margin and Legal or A4 page size. Always review facts, dates, court fees, and attachments before filing in court.",
+                    "ન્યાયસેતુ પ્રોની અરજીઓ ૪૦mm ડાબો માર્જિન, લીગલ/A4 પેજ સાઈઝ અને ગુજરાતી/અંગ્રેજી કાનૂની ફોર્મેટિંગ મુજબ તૈયાર થાય છે. કોર્ટમાં રજૂ કરતા પહેલા તમામ વિગતો ચકાસવી વપરાશકર્તાની જવાબદારી છે."
                   )}
                 </Text>
               </View>

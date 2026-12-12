@@ -84,7 +84,7 @@ export function runEnglishCourtUppercaseTests() {
     "ActualPdfViewer native fallback must pass language to BlocksPaperPreview"
   );
   assert.ok(
-    templateScreenSrc.includes("<BlocksPaperPreview\n                  blocks={blocks}\n                  language={language}"),
+    /<BlocksPaperPreview\s+blocks=\{blocks\}\s+language=\{language\}/.test(templateScreenSrc),
     "Template preview fallback must pass language to BlocksPaperPreview"
   );
 
