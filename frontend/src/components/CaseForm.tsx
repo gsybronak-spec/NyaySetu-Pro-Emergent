@@ -248,6 +248,8 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
           }
         })
         .catch(() => setDynamicFields([]));
+    } else {
+      setDynamicFields([]);
     }
   }, [form.case_type_id]);
 
@@ -328,8 +330,36 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
 
   const update = (k: keyof CaseFormValues, v: any) => {
     if (formError) setFormError(null);
-    if (k === "complaint_type" && v === "private") {
-      setForm((f) => ({ ...f, complaint_type: v, police_station_id: null, police_station_custom: "" }));
+    if (k === "case_type_id" && !v) {
+      setForm((f) => ({
+        ...f,
+        case_type_id: "",
+        case_type_custom: "",
+        complaint_type: "",
+        law_id: "",
+        law_custom: "",
+        section_id: "",
+        police_station_id: null,
+        police_station_custom: "",
+        complaint_custom: "",
+      }));
+      return;
+    }
+    if (k === "law_id") {
+      setForm((f) => ({ ...f, law_id: v, law_custom: v === "other_law" ? f.law_custom : "", section_id: "" }));
+      return;
+    }
+    if (k === "complaint_type" && (!v || v === "private")) {
+      setForm((f) => ({
+        ...f,
+        complaint_type: v,
+        law_id: !v ? "" : f.law_id,
+        law_custom: !v ? "" : f.law_custom,
+        section_id: !v ? "" : f.section_id,
+        complaint_custom: !v ? "" : f.complaint_custom,
+        police_station_id: null,
+        police_station_custom: "",
+      }));
       setCustomValues((prev) => {
         const next = { ...prev };
         delete next.fir_number;
@@ -419,8 +449,8 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
   };
 
   const showComplaint = !!form.case_type_id;
-  const showLaw = form.complaint_type === "private";
-  const showOther = form.complaint_type === "other";
+  const showLaw = showComplaint && form.complaint_type === "private";
+  const showOther = showComplaint && form.complaint_type === "other";
 
   // Keep stored custom field keys editable even if the admin form config changed (edit persistence).
   const orphanCustomFields = useMemo(() => {
@@ -535,7 +565,7 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
         );
       case "select": {
         const opts = (df.options || []).map((o: any) => ({ id: o.value ?? o.key, label: pickLabel(o) }));
-        return <Dropdown key={df.key} testID={`dynamic-select-${df.key}`} label={label} placeholder="Select..." value={value || null} options={opts} onChange={setVal} />;
+        return <Dropdown key={df.key} testID={`dynamic-select-${df.key}`} label={label} placeholder={ui("Select...", "પસંદ કરો...")} value={value || null} options={opts} onChange={setVal} />;
       }
       case "radio": {
         const opts = df.options || [];
@@ -762,7 +792,7 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                   </>
                 )}
 
-                {form.complaint_type === "police" && (
+                {showComplaint && form.complaint_type === "police" && (
                   <>
                     <Dropdown
                       testID="police-station"
@@ -1063,7 +1093,7 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
             </>
           )}
 
-          {form.complaint_type === "police" && (
+          {showComplaint && form.complaint_type === "police" && (
             <>
               <Dropdown
                 testID="police-station"

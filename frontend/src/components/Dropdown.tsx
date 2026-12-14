@@ -6,13 +6,15 @@ import { useAppLanguage } from "@/src/context/AppLanguageContext";
 import { Radius, Spacing } from "@/src/theme/tokens";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { useKeyboardHeight } from "@/src/hooks/useKeyboardHeight";
+import {
+  DropdownOption,
+  buildDropdownOptions,
+  findSelectedDropdownOption,
+  getDropdownClearLabel,
+  resolveDropdownSelectionValue,
+} from "@/src/utils/dropdown";
 
-export interface Option {
-  id: string;
-  label: string;
-  sublabel?: string;
-  pinnable?: boolean;
-}
+export type Option = DropdownOption;
 
 interface Props {
   label?: string;
@@ -29,6 +31,8 @@ interface Props {
   error?: string | null;
   onRetry?: () => void;
   emptyMessage?: string;
+  language?: "en" | "gu";
+  allowClear?: boolean;
 }
 
 export function Dropdown({
@@ -46,47 +50,37 @@ export function Dropdown({
   error = null,
   onRetry,
   emptyMessage,
+  language: propLanguage,
+  allowClear = true,
 }: Props) {
   const { colors } = useTheme();
-  const { t, ui } = useAppLanguage();
+  const { t, appLang } = useAppLanguage();
+  const effectiveLang: "en" | "gu" = propLanguage || appLang || "en";
+  const uiLocal = (en: string, gu: string) => (effectiveLang === "gu" ? gu : en);
   const { isDesktop } = useResponsive();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const { keyboardHeight } = useKeyboardHeight();
   const showSearch = searchable ?? (Array.isArray(options) && options.length > 8);
-  const selected = useMemo(() => {
-    const valStr = value ? String(value).toLowerCase() : "";
-    return options.find(
-      (o) =>
-        o.id === value ||
-        (value &&
-          (o.id?.toLowerCase() === valStr ||
-            o.label === value ||
-            o.label?.toLowerCase() === valStr ||
-            o.sublabel === value))
-    );
-  }, [options, value]);
+  const selected = useMemo(
+    () => findSelectedDropdownOption(Array.isArray(options) ? options : [], value),
+    [options, value]
+  );
 
   const favSet = useMemo(() => new Set(favouriteIds || []), [favouriteIds]);
 
-  const filtered = useMemo(() => {
-    let list = Array.isArray(options) ? options : [];
-    if (showSearch && query.trim()) {
-      const q = query.toLowerCase().trim();
-      list = list.filter(
-        (o) =>
-          (o.label || "").toLowerCase().includes(q) ||
-          (o.sublabel || "").toLowerCase().includes(q) ||
-          (o.id || "").toLowerCase().includes(q)
-      );
-    }
-    if (favouriteIds && favouriteIds.length) {
-      const favs = list.filter((o) => favSet.has(o.id));
-      const rest = list.filter((o) => !favSet.has(o.id));
-      list = [...favs, ...rest];
-    }
-    return list;
-  }, [options, query, showSearch, favouriteIds, favSet]);
+  const filtered = useMemo(
+    () =>
+      buildDropdownOptions(options, {
+        language: effectiveLang,
+        query,
+        showSearch,
+        favouriteIds,
+        currentValue: value,
+        allowClear,
+      }),
+    [options, effectiveLang, query, showSearch, favouriteIds, value, allowClear]
+  );
 
   const close = () => {
     setOpen(false);
@@ -143,7 +137,7 @@ export function Dropdown({
             onPress={(e) => e.stopPropagation()}
           >
             <View style={styles.sheetHead}>
-              <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>{label || "Select"}</Text>
+              <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>{label || getDropdownClearLabel(effectiveLang)}</Text>
               <Pressable onPress={close} hitSlop={12} testID={`${testID}-close-btn`}>
                 <Ionicons name="close" size={22} color={colors.onSurface} />
               </Pressable>
@@ -159,7 +153,7 @@ export function Dropdown({
                 <Ionicons name="search" size={16} color={colors.muted} />
                 <TextInput
                   testID={`${testID}-search`}
-                  placeholder={ui("Search options...", "વિકલ્પ શોધો...")}
+                  placeholder={uiLocal("Search options...", "વિકલ્પ શોધો...")}
                   placeholderTextColor={colors.muted}
                   value={query}
                   onChangeText={setQuery}
@@ -178,7 +172,7 @@ export function Dropdown({
               <View style={styles.centerBox}>
                 <ActivityIndicator size="small" color={colors.brandPrimary} />
                 <Text style={{ color: colors.muted, marginTop: Spacing.sm, fontSize: 13 }}>
-                  {ui("Loading options...", "માહિતી લોડ થઈ રહી છે...")}
+                  {uiLocal("Loading options...", "માહિતી લોડ થઈ રહી છે...")}
                 </Text>
               </View>
             ) : error ? (
@@ -205,7 +199,7 @@ export function Dropdown({
                   testID={testID ? `${testID}-empty-text` : undefined}
                   style={{ color: colors.muted, textAlign: "center", fontSize: 14 }}
                 >
-                  {query.trim() ? ui("No matches found", "કોઈ પરિણામ મળ્યું નથી") : (emptyMessage || ui("No options available", "કોઈ વિકલ્પ ઉપલબ્ધ નથી"))}
+                  {query.trim() ? uiLocal("No matches found", "કોઈ પરિણામ મળ્યું નથી") : (emptyMessage || uiLocal("No options available", "કોઈ વિકલ્પ ઉપલબ્ધ નથી"))}
                 </Text>
               </View>
             ) : (
@@ -218,13 +212,14 @@ export function Dropdown({
                 maxToRenderPerBatch={20}
                 windowSize={5}
                 renderItem={({ item: o }) => {
-                  const isFav = favSet.has(o.id);
-                  const showStar = onToggleFavourite && o.pinnable !== false && o.id !== "other";
+                  const isClear = Boolean(o.isClearOption);
+                  const isFav = !isClear && favSet.has(o.id);
+                  const showStar = !isClear && onToggleFavourite && o.pinnable !== false && o.id !== "other";
                   return (
                     <Pressable
-                      testID={`${testID}-opt-${o.id}`}
+                      testID={isClear ? `${testID}-opt-clear` : `${testID}-opt-${o.id}`}
                       onPress={() => {
-                        onChange(o.id);
+                        onChange(resolveDropdownSelectionValue(o.id));
                         close();
                       }}
                       style={({ pressed }) => [
@@ -253,14 +248,20 @@ export function Dropdown({
                         </Pressable>
                       ) : null}
                       <View style={{ flex: 1 }}>
-                        <Text style={{ color: colors.onSurface, fontSize: 15, fontWeight: value === o.id ? "700" : "400" }}>
+                        <Text
+                          style={{
+                            color: isClear && !value ? colors.muted : colors.onSurface,
+                            fontSize: 15,
+                            fontWeight: !isClear && value === o.id ? "700" : isClear ? "500" : "400",
+                          }}
+                        >
                           {o.label}
                         </Text>
                         {o.sublabel ? (
                           <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{o.sublabel}</Text>
                         ) : null}
                       </View>
-                      {value === o.id ? <Ionicons name="checkmark-circle" size={20} color={colors.brandPrimary} /> : null}
+                      {!isClear && value === o.id ? <Ionicons name="checkmark-circle" size={20} color={colors.brandPrimary} /> : null}
                     </Pressable>
                   );
                 }}
