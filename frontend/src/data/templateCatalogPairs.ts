@@ -5,6 +5,7 @@ export interface TemplateLogicalPair {
   name_gu: string;
   name_en: string;
   category: "Civil" | "Criminal" | "General" | "Bail";
+  categories?: string[];
   description_gu: string;
   description_en: string;
   keywords_gu: string[];
@@ -533,6 +534,44 @@ export const TEMPLATE_LOGICAL_PAIRS: TemplateLogicalPair[] = [
       "વોરંટ રદ કરાવવા બાબત",
     ],
   },
+  {
+    baseKey: "dastaveji_purava_list",
+    guId: "dastaveji_purava_list",
+    enId: "dastaveji_purava_list",
+    name_gu: "દસ્તાવેજી પુરાવા લીસ્ટ",
+    name_en: "List of Documentary Evidence",
+    category: "General",
+    categories: ["Civil", "Criminal", "General"],
+    description_gu: "કોર્ટમાં અસલ દસ્તાવેજી પુરાવા રજૂ કરવા માટેની ક્રમબદ્ધ દસ્તાવેજ યાદી સહિતની અરજી",
+    description_en: "Application for submitting original documentary evidence along with an itemized document list before the Hon'ble Court",
+    keywords_gu: [
+      "દસ્તાવેજી પુરાવા લીસ્ટ",
+      "દસ્તાવેજી પુરાવા લિસ્ટ",
+      "પુરાવા લીસ્ટ",
+      "અસલ દસ્તાવેજો",
+      "દસ્તાવેજ યાદી",
+      "પુરાવા રજૂ",
+    ],
+    keywords_en: [
+      "list of documentary evidence",
+      "documentary evidence",
+      "document list",
+      "evidence list",
+      "purava list",
+      "original documents",
+    ],
+    transliterations: ["dastaveji purava", "purava list", "dastaveji purava list", "evidence list"],
+    aliases: [
+      "dastaveji_purava_list",
+      "purava_list",
+      "list_of_documentary_evidence",
+      "documentary_evidence_list",
+      "evidence_list",
+      "દસ્તાવેજી પુરાવા લીસ્ટ",
+      "દસ્તાવેજી પુરાવા લિસ્ટ",
+      "પુરાવા લીસ્ટ",
+    ],
+  },
 ];
 
 /**
@@ -678,11 +717,15 @@ export function getActiveTemplatePairs(
       const pair = staticPairMap.get(clean) || staticPairMap.get(base);
       if (pair) {
         seenBaseKeys.add(pair.baseKey);
+        const mergedCategories = Array.isArray(serverT.categories) && serverT.categories.length > 0
+          ? serverT.categories
+          : pair.categories;
         orderedPairs.push({
           ...pair,
           name_gu: serverT.name_gu || pair.name_gu,
           name_en: serverT.name_en || pair.name_en,
           category: serverT.category || pair.category,
+          ...(mergedCategories ? { categories: mergedCategories } : {}),
           description_gu: serverT.description_gu !== undefined ? serverT.description_gu : pair.description_gu,
           description_en: serverT.description_en !== undefined ? serverT.description_en : pair.description_en,
         });
@@ -695,6 +738,7 @@ export function getActiveTemplatePairs(
           name_gu: serverT.name_gu || serverT.name_en || base,
           name_en: serverT.name_en || serverT.name_gu || base,
           category: serverT.category || "General",
+          ...(Array.isArray(serverT.categories) && serverT.categories.length > 0 ? { categories: serverT.categories } : {}),
           description_gu: serverT.description_gu || "",
           description_en: serverT.description_en || "",
           keywords_gu: Array.isArray(serverT.keywords_gu) ? serverT.keywords_gu : [],
@@ -716,11 +760,15 @@ export function getActiveTemplatePairs(
 
       const pair = staticPairMap.get(clean) || staticPairMap.get(base);
       if (pair) {
+        const mergedCategories = Array.isArray(t.categories) && t.categories.length > 0
+          ? t.categories
+          : pair.categories;
         orderedPairs.push({
           ...pair,
           name_gu: t.name_gu || pair.name_gu,
           name_en: t.name_en || pair.name_en,
           category: t.category || pair.category,
+          ...(mergedCategories ? { categories: mergedCategories } : {}),
           description_gu: t.description_gu !== undefined ? t.description_gu : pair.description_gu,
           description_en: t.description_en !== undefined ? t.description_en : pair.description_en,
         });
@@ -732,6 +780,7 @@ export function getActiveTemplatePairs(
           name_gu: t.name_gu || t.name_en || base,
           name_en: t.name_en || t.name_gu || base,
           category: t.category || "General",
+          ...(Array.isArray(t.categories) && t.categories.length > 0 ? { categories: t.categories } : {}),
           description_gu: t.description_gu || "",
           description_en: t.description_en || "",
           keywords_gu: Array.isArray(t.keywords_gu) ? t.keywords_gu : [],

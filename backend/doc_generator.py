@@ -779,7 +779,7 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
         is_next_signature = bool(
             next_line_str
             and (
-                re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|સહી\s*[/:]|Sign\s*[/:])$", next_line_str, re.IGNORECASE)
+                re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|ની\s*સહી\.?|'s\s+Signature\.?|Signature\.?|સહી\s*[/:]|Sign\s*[/:])$", next_line_str, re.IGNORECASE)
                 or next_line_str.startswith("Advocate for")
                 or next_line_str.startswith("Advocate")
             )
@@ -819,7 +819,7 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
             is_signature = bool(
                 (
                     (is_dash_line and is_next_signature)
-                    or re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|સહી\s*[/:]|Sign\s*[/:])$", line, re.IGNORECASE)
+                    or re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|ની\s*સહી\.?|'s\s+Signature\.?|Signature\.?|સહી\s*[/:]|Sign\s*[/:])$", line, re.IGNORECASE)
                     or line.startswith("Advocate for")
                     or line.startswith("Advocate")
                 )
@@ -1354,15 +1354,21 @@ def _generate_pdf_reportlab_inner(blocks: list, language: str = "en", settings: 
                 table_data.append(table_row)
 
             if table_data:
-                t = RLTable(table_data, colWidths=col_widths)
+                has_hdr_row = bool(row_meta and row_meta[0].get("is_header"))
+                t = RLTable(table_data, colWidths=col_widths, repeatRows=1 if has_hdr_row else 0)
                 t_style = [
                     ('INNERGRID', (0,0), (-1,-1), 0.5, colors.black),
                     ('BOX', (0,0), (-1,-1), 0.5, colors.black),
                     ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+                    ('LEFTPADDING', (0,0), (-1,-1), 6),
+                    ('RIGHTPADDING', (0,0), (-1,-1), 6),
+                    ('TOPPADDING', (0,0), (-1,-1), 5),
+                    ('BOTTOMPADDING', (0,0), (-1,-1), 5),
                 ]
                 t_style.extend(span_commands)
                 t.setStyle(RLTableStyle(t_style))
                 story.append(t)
+                story.append(Spacer(1, max(para_space, 8.0)))
             continue
         blk_text = _block_display_text(b, language=language)
         if language == "gu":
@@ -1858,26 +1864,30 @@ def _generate_pdf_hb_inner(blocks: list, language: str = "en", settings: dict = 
                     col_widths = entry["col_widths"]
                     c.setFont(font_name, body_size)
                     c.setLineWidth(0.5)
-                    for row_shaped in entry["rows"]:
-                        max_lines = max((len(cell_data["lines"]) for cell_data in row_shaped), default=1)
-                        row_height = max_lines * (body_size * 1.5) + 10
-                        if y - row_height < margin_b:
-                            c.showPage()
-                            c.setFont(font_name, body_size)
-                            c.setLineWidth(0.5)
-                            y = page_h - margin_t
-                        
+                    rows_shaped = entry["rows"]
+                    header_row_shaped = (
+                        rows_shaped[0]
+                        if rows_shaped and any(cd.get("is_header") for cd in rows_shaped[0])
+                        else None
+                    )
+
+                    def _calc_hb_row_height(r_shaped):
+                        m_lines = max((len(cd["lines"]) for cd in r_shaped), default=1)
+                        return m_lines * (body_size * 1.5) + 10
+
+                    def _draw_hb_table_row(r_shaped, row_h):
+                        nonlocal y
                         curr_x = margin_l
-                        for c_idx, cell_data in enumerate(row_shaped):
+                        for cell_data in r_shaped:
                             cell_w = cell_data["width"]
                             cell_lines = cell_data["lines"]
                             cell_space_adv = cell_data["space_adv"]
                             cell_align = cell_data["align"]
                             cell_latin = cell_data["latin"]
-                            
-                            c.rect(curr_x, y - row_height, cell_w, row_height)
-                            
-                            vert_pad = (row_height - (len(cell_lines) * (body_size * 1.5))) / 2.0 if cell_data.get("is_header") else 5.0
+
+                            c.rect(curr_x, y - row_h, cell_w, row_h)
+
+                            vert_pad = (row_h - (len(cell_lines) * (body_size * 1.5))) / 2.0 if cell_data.get("is_header") else 5.0
                             cell_y = y - max(5.0, vert_pad) - body_size
                             for ln in cell_lines:
                                 line_w = ln["width"]
@@ -1887,7 +1897,7 @@ def _generate_pdf_hb_inner(blocks: list, language: str = "en", settings: dict = 
                                     x_pos = curr_x + (cell_w - line_w) / 2.0
                                 else:
                                     x_pos = curr_x + 5
-                                    
+
                                 if ln.get("text"):
                                     c._code.append(f"/Span<</ActualText <FEFF{ln['text'].encode('utf-16-be').hex().upper()}> >> BDC")
                                 for wi, w in enumerate(ln["words"]):
@@ -1906,7 +1916,19 @@ def _generate_pdf_hb_inner(blocks: list, language: str = "en", settings: dict = 
                                     c._code.append("EMC")
                                 cell_y -= (body_size * 1.5)
                             curr_x += cell_w
-                        y -= row_height
+                        y -= row_h
+
+                    for r_idx, row_shaped in enumerate(rows_shaped):
+                        row_height = _calc_hb_row_height(row_shaped)
+                        if y - row_height < margin_b:
+                            c.showPage()
+                            c.setFont(font_name, body_size)
+                            c.setLineWidth(0.5)
+                            y = page_h - margin_t
+                            if header_row_shaped and r_idx > 0:
+                                hdr_h = _calc_hb_row_height(header_row_shaped)
+                                _draw_hb_table_row(header_row_shaped, hdr_h)
+                        _draw_hb_table_row(row_shaped, row_height)
                     y -= (body_size + 4.0)
                     if y < margin_b:
                         c.showPage()

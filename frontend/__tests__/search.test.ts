@@ -1,7 +1,7 @@
 import { TEMPLATE_LOGICAL_PAIRS } from "@/src/data/templateCatalogPairs";
 import { searchTemplatePairs } from "@/src/utils/templateSearch";
 
-// 27 Authoritative unique base keys across the 28-entry catalog
+// 28 Authoritative unique base keys across the 29-entry catalog
 const AUTHORITATIVE_27_BASE_KEYS = new Set([
   "document_exhibit_application",
   "aanke_padvani_arji",
@@ -30,6 +30,7 @@ const AUTHORITATIVE_27_BASE_KEYS = new Set([
   "vakilatnama_criminal",
   "warrant_no_hath_bido_apvani_arji",
   "warrant_rad_karvani_arji",
+  "dastaveji_purava_list",
 ]);
 
 const AUTHORITATIVE_GU_IDS = new Set<string>();
@@ -113,14 +114,14 @@ function runAllTests() {
   let failedCount = 0;
   let phantomIdCount = 0;
 
-  // Verify baseline metadata integrity (28 catalog entries across 27 unique baseKeys)
-  if (TEMPLATE_LOGICAL_PAIRS.length !== 28) {
-    console.error(`FAILURE: Expected exactly 28 logical pairs, got ${TEMPLATE_LOGICAL_PAIRS.length}`);
+  // Verify baseline metadata integrity (29 catalog entries across 28 unique baseKeys)
+  if (TEMPLATE_LOGICAL_PAIRS.length !== 29) {
+    console.error(`FAILURE: Expected exactly 29 logical pairs, got ${TEMPLATE_LOGICAL_PAIRS.length}`);
     process.exit(1);
   }
   const presentKeys = new Set(TEMPLATE_LOGICAL_PAIRS.map((p) => p.baseKey));
-  if (presentKeys.size !== 27) {
-    console.error(`FAILURE: Expected 27 unique baseKeys, got ${presentKeys.size}`);
+  if (presentKeys.size !== 28) {
+    console.error(`FAILURE: Expected 28 unique baseKeys, got ${presentKeys.size}`);
     process.exit(1);
   }
   for (const k of AUTHORITATIVE_27_BASE_KEYS) {

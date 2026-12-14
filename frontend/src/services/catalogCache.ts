@@ -176,6 +176,9 @@ function isPairsEqual(a: any, b: any): boolean {
     if (a[i]?.baseKey !== b[i]?.baseKey) return false;
     if (a[i]?.name_gu !== b[i]?.name_gu || a[i]?.name_en !== b[i]?.name_en) return false;
     if (a[i]?.category !== b[i]?.category) return false;
+    const catsA = Array.isArray(a[i]?.categories) ? a[i].categories.join(",") : "";
+    const catsB = Array.isArray(b[i]?.categories) ? b[i].categories.join(",") : "";
+    if (catsA !== catsB) return false;
   }
   return true;
 }

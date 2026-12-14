@@ -55,6 +55,17 @@ import { PlanPurchaseModal } from "@/src/components/PlanPurchaseModal";
 import { LanguageSelectModal } from "@/src/components/LanguageSelectModal";
 import { ActualPdfViewer, BlocksPaperPreview } from "@/src/components/ActualPdfViewer";
 import { ProtectedDocumentPreview } from "@/src/components/ProtectedDocumentPreview";
+import { HybridDateInput } from "@/src/components/HybridDateInput";
+import { EvidenceRowsField } from "@/src/components/EvidenceRowsField";
+import {
+  createEmptyEvidenceRow,
+  isDastavejiPuravaListTemplate,
+  resolveEvidenceAdvocateRole,
+  resolveEvidenceSignatureText,
+  resolveLocalizedPlaceFromMaster,
+  sanitizeEvidenceRows,
+  validateEvidenceRows,
+} from "@/src/utils/documentaryEvidence";
 import { safeBack } from "@/src/utils/navigation";
 
 type Step = "fields" | "preview" | "output";
@@ -247,6 +258,7 @@ export default function TemplateApplication() {
   const [pdfBase64, setPdfBase64] = useState<string>("");
   const [previewLoading, setPreviewLoading] = useState<boolean>(false);
   const [customCaseTypeError, setCustomCaseTypeError] = useState<string | undefined>(undefined);
+  const [evidenceRowsError, setEvidenceRowsError] = useState<string | undefined>(undefined);
 
   const valuesRef = useRef(values);
   valuesRef.current = values;
@@ -283,6 +295,11 @@ export default function TemplateApplication() {
       Boolean(template?.settings?.is_vakalatnama)
     );
   }, [templateId, template]);
+
+  const isDastavejiPurava = useMemo(
+    () => isDastavejiPuravaListTemplate(templateId) || isDastavejiPuravaListTemplate(template?.id),
+    [templateId, template?.id]
+  );
 
   const draftTimer = useRef<any>(null);
   const initialLoadDone = useRef<boolean>(false);
@@ -508,9 +525,12 @@ export default function TemplateApplication() {
         initialValues["disinterested_party"] = "ફરિયાદી";
       }
 
-      // Date fields default to today when unset (always editable)
+      // Date & dynamic table fields default only when unset (preserving saved/draft dates & rows)
       for (const f of t?.fields || []) {
         if (f.type === "date" && !initialValues[f.key]) initialValues[f.key] = new Date().toISOString().slice(0, 10);
+        if (f.type === "evidence_table" && (!Array.isArray(initialValues[f.key]) || initialValues[f.key].length === 0)) {
+          initialValues[f.key] = [createEmptyEvidenceRow()];
+        }
       }
       if (!initialValues["date"]) initialValues["date"] = new Date().toISOString().slice(0, 10);
 
@@ -630,6 +650,23 @@ export default function TemplateApplication() {
       );
       if (k === "court") next["court_name"] = v;
       if (k === "court_name") next["court"] = v;
+      if (isDastavejiPurava) {
+        if (k === "evidence_items") {
+          setEvidenceRowsError(undefined);
+        }
+        if (k === "district" || k === "taluka") {
+          const curDist = k === "district" ? v : next["district"];
+          const curTal = k === "district" ? "" : v;
+          if (k === "district") next["taluka"] = "";
+          next["place"] = resolveLocalizedPlaceFromMaster(curTal, curDist, talukas, districts, language);
+        }
+        if (k === "advocate_for") {
+          const sigText = resolveEvidenceSignatureText(v, language);
+          if (sigText) next["party_signature_text"] = sigText;
+          const advRole = resolveEvidenceAdvocateRole(v, language);
+          if (advRole) next["advocate_for_role"] = advRole;
+        }
+      }
       if ((templateId === "closing_purshish" || templateId === "closing_argument_right_application" || templateId === "reopen_right_to_argue_application" || templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish" || templateId === "warrant_no_hath_bido_apvani_arji" || templateId === "document_exhibit_application" || templateId === "aanke_padvani_arji") && (k === "advocate_for" || k === "party_1_role" || k === "party_2_role")) {
         const curAdvFor = k === "advocate_for" ? v : next["advocate_for"];
         if (curAdvFor) {
@@ -846,6 +883,23 @@ export default function TemplateApplication() {
       if (!out["process_person"]) {
         out["process_person"] = activeLang === "gu" ? "આરોપી" : "Accused";
       }
+    }
+
+    if (isDastavejiPurava) {
+      const dpPlace = resolveLocalizedPlaceFromMaster(
+        v.taluka ?? out["taluka"],
+        v.district ?? out["district"],
+        talukas,
+        districts,
+        activeLang
+      );
+      out["place"] = dpPlace;
+      out["taluka_place"] = dpPlace;
+      out["evidence_items"] = sanitizeEvidenceRows(v.evidence_items ?? out["evidence_items"]);
+      const advRole = resolveEvidenceAdvocateRole(v.advocate_for ?? out["advocate_for"], activeLang);
+      const sigText = resolveEvidenceSignatureText(v.advocate_for ?? out["advocate_for"], activeLang);
+      if (advRole) out["advocate_for_role"] = advRole;
+      if (sigText) out["party_signature_text"] = sigText;
     }
 
     if (templateId === "document_exhibit_application" || templateId === "aanke_padvani_arji") {
@@ -1091,7 +1145,7 @@ export default function TemplateApplication() {
         if (templateId === "certified_copy_application" && (f.key === "court_name" || f.key === "court")) {
           return true;
         }
-        if ((templateId === "closing_argument_right_application" || templateId === "reopen_right_to_argue_application" || templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish") && (f.key === "advocate_name" || f.key === "place" || f.key === "date")) {
+        if ((isDastavejiPurava || templateId === "closing_argument_right_application" || templateId === "reopen_right_to_argue_application" || templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish") && ((!isDastavejiPurava && f.key === "advocate_name") || f.key === "place" || f.key === "date")) {
           return true;
         }
         if (BASE_FIELD_KEYS.has(f.key)) return false;
@@ -1100,16 +1154,16 @@ export default function TemplateApplication() {
       } else {
         // In Direct Template mode: hide saved-case-only fields and base fields handled in Case Details section
         if (f.mode === "SAVED_CASE") return false;
-        if ((templateId === "closing_argument_right_application" || templateId === "reopen_right_to_argue_application" || templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish") && (f.key === "advocate_name" || f.key === "place" || f.key === "date")) {
+        if ((isDastavejiPurava || templateId === "closing_argument_right_application" || templateId === "reopen_right_to_argue_application" || templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish") && ((!isDastavejiPurava && f.key === "advocate_name") || f.key === "place" || f.key === "date")) {
           return true;
         }
         if (BASE_FIELD_KEYS.has(f.key)) return false;
       }
       if (f.key === "representing_party") return false;
-      if (f.key === "date" && templateId !== "closing_argument_right_application" && templateId !== "reopen_right_to_argue_application" && templateId !== "exemption_arji" && templateId !== "dd_karavani_arji" && templateId !== "mudat_arji" && templateId !== "fs_right_closure_application" && templateId !== "fs_right_reopen_application" && templateId !== "kam_board_par_levani_arji" && templateId !== "warrant_rad_karvani_arji" && templateId !== "ulat_tapas_no_haq_bandh_karavani_arji" && templateId !== "ulat_tapas_no_haq_kholvani_arji" && templateId !== "samadhan_purshish") return false;
+      if (f.key === "date" && !isDastavejiPurava && templateId !== "closing_argument_right_application" && templateId !== "reopen_right_to_argue_application" && templateId !== "exemption_arji" && templateId !== "dd_karavani_arji" && templateId !== "mudat_arji" && templateId !== "fs_right_closure_application" && templateId !== "fs_right_reopen_application" && templateId !== "kam_board_par_levani_arji" && templateId !== "warrant_rad_karvani_arji" && templateId !== "ulat_tapas_no_haq_bandh_karavani_arji" && templateId !== "ulat_tapas_no_haq_kholvani_arji" && templateId !== "samadhan_purshish") return false;
       return true;
     });
-  }, [templateFields, caseId, templateId]);
+  }, [templateFields, caseId, templateId, isDastavejiPurava]);
 
   const dateField = useMemo(() => {
     const found = templateFields.find((f: any) => f.key === "date");
@@ -1145,26 +1199,32 @@ export default function TemplateApplication() {
       if (!values.case_number && !templateId.startsWith("jamin_bond")) missing.push("case_number");
       if (!values.party_name && !values.party_1_name) missing.push("party_name");
       if (!values.opposite_party && !values.party_2_name) missing.push("opposite_party");
-      if (!values.advocate_name) missing.push("advocate_name");
+      if (!isDastavejiPurava && !values.advocate_name) missing.push("advocate_name");
     }
     if (hasRepresentingParty && !values.representing_party && !values.advocate_side) {
       missing.push("representing_party");
     }
     for (const f of appSpecificFields) {
-      if (f.required && !values[f.key]) {
+      if (f.type === "evidence_table") {
+        if (validateEvidenceRows(values[f.key], language)) {
+          missing.push(f.key);
+        }
+        continue;
+      }
+      if (f.required && !String(values[f.key] ?? "").trim()) {
         if (!f.depends_on || values[f.depends_on] === f.show_when) {
           missing.push(f.key);
         }
       }
     }
-    if (!values.date) missing.push("date");
+    if (!String(values.date ?? "").trim()) missing.push("date");
     if (isVakalatnama && !values.advocate_name?.trim()) {
       if (!missing.includes("advocate_name")) {
         missing.push("advocate_name");
       }
     }
     return missing;
-  }, [caseId, values, appSpecificFields, templateId, hasRepresentingParty, isVakalatnama, language]);
+  }, [caseId, values, appSpecificFields, templateId, hasRepresentingParty, isVakalatnama, isDastavejiPurava, language]);
 
   const validateCustomReasons = (): boolean => {
     const showMissing = (gu: string, en: string) => {
@@ -1205,10 +1265,30 @@ export default function TemplateApplication() {
       );
     }
     setCustomCaseTypeError(undefined);
+    if (isDastavejiPurava) {
+      const evErr = validateEvidenceRows(values.evidence_items, language);
+      if (evErr) {
+        setEvidenceRowsError(evErr);
+        return showMissing(evErr, evErr);
+      }
+      setEvidenceRowsError(undefined);
+    }
     return true;
   };
 
   const validateFormReady = (): boolean => {
+    if (isDastavejiPurava) {
+      const evErr = validateEvidenceRows(values.evidence_items, language);
+      if (evErr) {
+        setEvidenceRowsError(evErr);
+        if (missingRequired.length === 1 && missingRequired[0] === "evidence_items") {
+          Alert.alert(language === "gu" ? "અધૂરી વિગત" : "Missing Information", evErr);
+          return false;
+        }
+      } else {
+        setEvidenceRowsError(undefined);
+      }
+    }
     if (missingRequired.length > 0) {
       Alert.alert(
         language === "gu" ? "અધૂરી વિગત" : "Missing Information",
@@ -1309,6 +1389,7 @@ export default function TemplateApplication() {
     ) {
       return;
     }
+    if (isDastavejiPurava && validateEvidenceRows(activeValues.evidence_items, activeLang)) return;
     setPreviewLoading(true);
     try {
       const resolvedDocValues = toDocValuesRef.current
@@ -1491,14 +1572,19 @@ export default function TemplateApplication() {
     [districts, language]
   );
 
-  const talukaOptions = useMemo(
-    () =>
-      talukas.map((t: any) => ({
-        id: t.id,
-        label: language === "gu" ? `${t.gu} (${t.en})` : `${t.en} (${t.gu})`,
-      })),
-    [talukas, language]
-  );
+  const talukaOptions = useMemo(() => {
+    const baseOpts = talukas.map((t: any) => ({
+      id: t.id,
+      label: language === "gu" ? `${t.gu} (${t.en})` : `${t.en} (${t.gu})`,
+    }));
+    if (isDastavejiPurava) {
+      return [
+        { id: "", label: language === "gu" ? "કોઈ નહીં (માત્ર જિલ્લો)" : "None (Use District Only)" },
+        ...baseOpts,
+      ];
+    }
+    return baseOpts;
+  }, [talukas, language, isDastavejiPurava]);
 
   const directCourtOptions = useMemo(
     () => [
@@ -1586,7 +1672,32 @@ export default function TemplateApplication() {
     const pickLabel = (o: any) => typeof o === "string" ? o : (language === "gu" ? (o.label_gu || o.label_en || o.label || o.value || o.id || o.key || "") : (o.label_en || o.label_gu || o.label || o.value || o.id || o.key || ""));
     const fvalue = values[f.key];
 
+    if (f.type === "evidence_table") {
+      return (
+        <EvidenceRowsField
+          key={f.key}
+          label={label}
+          language={language}
+          value={Array.isArray(fvalue) ? fvalue : [createEmptyEvidenceRow()]}
+          onChange={(rows) => update(f.key, rows)}
+          error={evidenceRowsError}
+        />
+      );
+    }
+
     if (f.type === "date") {
+      if (isDastavejiPurava) {
+        return (
+          <HybridDateInput
+            key={f.key}
+            testID={`date-${f.key}`}
+            label={label}
+            value={fvalue}
+            onChange={(v) => update(f.key, v)}
+            placeholder={language === "gu" ? "DD/MM/YYYY લખો અથવા કેલેન્ડર પસંદ કરો" : "Type DD/MM/YYYY or select date"}
+          />
+        );
+      }
       return (
         <DateField
           key={f.key}
@@ -1836,17 +1947,43 @@ export default function TemplateApplication() {
       );
     }
 
-    if ((templateId === "reopen_right_to_argue_application" || templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish" || templateId === "warrant_no_hath_bido_apvani_arji" || templateId === "document_exhibit_application" || templateId === "aanke_padvani_arji") && f.key === "place") {
+    if ((isDastavejiPurava || templateId === "reopen_right_to_argue_application" || templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish" || templateId === "warrant_no_hath_bido_apvani_arji" || templateId === "document_exhibit_application" || templateId === "aanke_padvani_arji") && f.key === "place") {
+      const displayPlace = isDastavejiPurava
+        ? resolveLocalizedPlaceFromMaster(values.taluka, values.district, talukas, districts, language) || fvalue || ""
+        : fvalue || "";
+      const sigPreview = isDastavejiPurava
+        ? resolveEvidenceSignatureText(values.advocate_for, language)
+        : "";
       return (
-        <Field
-          key={f.key}
-          testID="field-place"
-          label={label}
-          placeholder={language === "gu" ? (templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish" || templateId === "warrant_no_hath_bido_apvani_arji" || templateId === "document_exhibit_application" || templateId === "aanke_padvani_arji" ? "તાલુકા અને જીલ્લા માંથી આપોઆપ આવશે" : "જીલ્લા માંથી આપોઆપ આવશે") : "Auto-derived from Location"}
-          value={fvalue || ""}
-          editable={false}
-          style={{ opacity: 0.9, backgroundColor: colors.surfaceSecondary }}
-        />
+        <View key={f.key}>
+          <Field
+            testID="field-place"
+            label={label}
+            placeholder={language === "gu" ? (isDastavejiPurava || templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish" || templateId === "warrant_no_hath_bido_apvani_arji" || templateId === "document_exhibit_application" || templateId === "aanke_padvani_arji" ? "તાલુકા અને જીલ્લા માંથી આપોઆપ આવશે" : "જીલ્લા માંથી આપોઆપ આવશે") : "Auto-derived from Location"}
+            value={displayPlace}
+            editable={false}
+            style={{ opacity: 0.9, backgroundColor: colors.surfaceSecondary }}
+          />
+          {sigPreview ? (
+            <View
+              testID="evidence-signature-preview"
+              style={{
+                backgroundColor: colors.surfaceSecondary,
+                borderColor: colors.border,
+                borderWidth: 1,
+                borderRadius: Radius.md,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                marginBottom: Spacing.md,
+              }}
+            >
+              <Text style={{ color: colors.muted, fontSize: 11, fontWeight: "600", marginBottom: 2 }}>
+                {language === "gu" ? "આપોઆપ સહી વિગત" : "Auto-Derived Signature Label"}
+              </Text>
+              <Text style={{ color: colors.onSurface, fontSize: 14, fontWeight: "700" }}>{sigPreview}</Text>
+            </View>
+          ) : null}
+        </View>
       );
     }
 
@@ -2236,7 +2373,12 @@ export default function TemplateApplication() {
                   label={language === "gu" ? "પક્ષકાર-૧ની ભૂમિકા" : "Party 1 Role"}
                   options={PARTY_1_ROLES.map((r) => ({
                     value: r.value,
-                    label: language === "gu" ? r.label_gu : r.label_en,
+                    label:
+                      language === "gu"
+                        ? isDastavejiPurava && r.value === "complainant"
+                          ? "ફરિયાદી"
+                          : r.label_gu
+                        : r.label_en,
                   }))}
                   value={values.party_role || values.party_1_role || "complainant"}
                   onChange={(v) => {
@@ -2280,7 +2422,7 @@ export default function TemplateApplication() {
                   }}
                 />
 
-                {templateId !== "closing_argument_right_application" && templateId !== "reopen_right_to_argue_application" && templateId !== "exemption_arji" && templateId !== "dd_karavani_arji" && templateId !== "mudat_arji" && templateId !== "fs_right_closure_application" && templateId !== "fs_right_reopen_application" && templateId !== "kam_board_par_levani_arji" && templateId !== "warrant_rad_karvani_arji" && templateId !== "ulat_tapas_no_haq_bandh_karavani_arji" && templateId !== "ulat_tapas_no_haq_kholvani_arji" && templateId !== "samadhan_purshish" && templateId !== "warrant_no_hath_bido_apvani_arji" && templateId !== "document_exhibit_application" && templateId !== "aanke_padvani_arji" && !isVakalatnama && (
+                {!isDastavejiPurava && templateId !== "closing_argument_right_application" && templateId !== "reopen_right_to_argue_application" && templateId !== "exemption_arji" && templateId !== "dd_karavani_arji" && templateId !== "mudat_arji" && templateId !== "fs_right_closure_application" && templateId !== "fs_right_reopen_application" && templateId !== "kam_board_par_levani_arji" && templateId !== "warrant_rad_karvani_arji" && templateId !== "ulat_tapas_no_haq_bandh_karavani_arji" && templateId !== "ulat_tapas_no_haq_kholvani_arji" && templateId !== "samadhan_purshish" && templateId !== "warrant_no_hath_bido_apvani_arji" && templateId !== "document_exhibit_application" && templateId !== "aanke_padvani_arji" && !isVakalatnama && (
                   <Field
                     testID="field-advocate_name"
                     label={(language === "gu" ? "એડવોકેટનું નામ" : "Advocate Name") + " *"}
@@ -2341,7 +2483,7 @@ export default function TemplateApplication() {
             {appSpecificFields.map((f: any) => renderFieldInput(f))}
 
             {/* Date Field — ALWAYS THE LAST FIELD (except closing_argument_right_application, reopen_right_to_argue_application, exemption_arji, dd_karavani_arji, mudat_arji, fs_right_closure_application, fs_right_reopen_application, kam_board_par_levani_arji, warrant_rad_karvani_arji, ulat_tapas_no_haq_bandh_karavani_arji, ulat_tapas_no_haq_kholvani_arji, samadhan_purshish, warrant_no_hath_bido_apvani_arji, and document_exhibit_application where date is in template sequence) */}
-            {templateId !== "closing_argument_right_application" && templateId !== "reopen_right_to_argue_application" && templateId !== "exemption_arji" && templateId !== "dd_karavani_arji" && templateId !== "mudat_arji" && templateId !== "fs_right_closure_application" && templateId !== "fs_right_reopen_application" && templateId !== "kam_board_par_levani_arji" && templateId !== "warrant_rad_karvani_arji" && templateId !== "ulat_tapas_no_haq_bandh_karavani_arji" && templateId !== "ulat_tapas_no_haq_kholvani_arji" && templateId !== "samadhan_purshish" && templateId !== "warrant_no_hath_bido_apvani_arji" && templateId !== "document_exhibit_application" && templateId !== "aanke_padvani_arji" && (
+            {!isDastavejiPurava && templateId !== "closing_argument_right_application" && templateId !== "reopen_right_to_argue_application" && templateId !== "exemption_arji" && templateId !== "dd_karavani_arji" && templateId !== "mudat_arji" && templateId !== "fs_right_closure_application" && templateId !== "fs_right_reopen_application" && templateId !== "kam_board_par_levani_arji" && templateId !== "warrant_rad_karvani_arji" && templateId !== "ulat_tapas_no_haq_bandh_karavani_arji" && templateId !== "ulat_tapas_no_haq_kholvani_arji" && templateId !== "samadhan_purshish" && templateId !== "warrant_no_hath_bido_apvani_arji" && templateId !== "document_exhibit_application" && templateId !== "aanke_padvani_arji" && (
               <View style={{ marginTop: Spacing.sm }}>
                 {renderFieldInput(dateField)}
               </View>

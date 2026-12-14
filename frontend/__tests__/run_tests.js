@@ -52,6 +52,7 @@ const { runSignupBonusFrontendTests } = require("./test_signup_bonus.test.ts");
 const { runResendOtpTests } = require("./test_resend_otp.test.ts");
 const { runFeedbackFrontendTests } = require("./test_feedback.test.ts");
 const { runCaseDetailAppsAndDraftsTests } = require("./test_case_detail_apps_drafts.test.ts");
+const { runDastavejiPuravaListTests } = require("./test_dastaveji_purava_list.test.ts");
 (async () => {
   await runDraftBulkDeleteTests();
   await runFinalUIFixesTests();
@@ -66,6 +67,7 @@ const { runCaseDetailAppsAndDraftsTests } = require("./test_case_detail_apps_dra
   runResendOtpTests();
   runFeedbackFrontendTests();
   runCaseDetailAppsAndDraftsTests();
+  runDastavejiPuravaListTests();
   require("./verify_browser_behavior.js");
 })().catch((err) => {
   console.error("Test runner failed:", err);
