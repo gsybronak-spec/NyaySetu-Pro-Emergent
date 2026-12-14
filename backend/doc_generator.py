@@ -779,7 +779,7 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
         is_next_signature = bool(
             next_line_str
             and (
-                re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|ની\s*સહી\.?|'s\s+Signature\.?|Signature\.?|સહી\s*[/:]|Sign\s*[/:])$", next_line_str, re.IGNORECASE)
+                re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ\.?|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|ની\s*સહી\.?|'s\s+Signature\.?|Signature\.?|સહી\s*[/:]|Sign\s*[/:])$", next_line_str, re.IGNORECASE)
                 or next_line_str.startswith("Advocate for")
                 or next_line_str.startswith("Advocate")
             )
@@ -819,7 +819,7 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
             is_signature = bool(
                 (
                     (is_dash_line and is_next_signature)
-                    or re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|ની\s*સહી\.?|'s\s+Signature\.?|Signature\.?|સહી\s*[/:]|Sign\s*[/:])$", line, re.IGNORECASE)
+                    or re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ\.?|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|ની\s*સહી\.?|'s\s+Signature\.?|Signature\.?|સહી\s*[/:]|Sign\s*[/:])$", line, re.IGNORECASE)
                     or line.startswith("Advocate for")
                     or line.startswith("Advocate")
                 )

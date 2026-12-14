@@ -8269,6 +8269,252 @@ Place : {{place}}
 
 {{party_signature_text}}""",
     },
+    {
+        "id": "withdraw_purshis",
+        "name_en": "Withdrawal Purshis",
+        "name_gu": "વિડ્રો પુરસીસ",
+        "category": "General",
+        "categories": ["Civil", "Criminal", "General"],
+        "status": "published",
+        "aliases": [
+            "withdraw_purshis",
+            "withdraw_purshis_gu",
+            "withdraw_purshis_en",
+            "withdrawal_purshis",
+            "widraw_purshish",
+            "withdraw",
+            "withdrawal",
+            "વિડ્રો પુરસીસ",
+            "વિડ્રો પુરશીસ",
+            "વિથડ્રો પુરસીસ",
+            "કેસ પાછો ખેંચવા પુરસીસ",
+        ],
+        "fields": [
+            {
+                "key": "court_name",
+                "label_en": "Court Name",
+                "label_gu": "કોર્ટનું નામ",
+                "type": "select",
+                "required": True,
+                "source": "case_court",
+                "mode": ["saved_case", "direct_template"],
+                "options": [],
+            },
+            {
+                "key": "district",
+                "label_en": "District",
+                "label_gu": "જિલ્લો",
+                "type": "select",
+                "required": True,
+                "source": "case_district",
+                "mode": ["saved_case", "direct_template"],
+                "options": [],
+            },
+            {
+                "key": "taluka",
+                "label_en": "Taluka (Optional)",
+                "label_gu": "તાલુકો (વૈકલ્પિક)",
+                "type": "select",
+                "required": False,
+                "source": "case_taluka",
+                "mode": ["saved_case", "direct_template"],
+                "options": [],
+            },
+            {
+                "key": "case_type",
+                "label_en": "Case Type",
+                "label_gu": "કેસ પ્રકાર",
+                "type": "select",
+                "required": True,
+                "source": "case_type",
+                "mode": ["saved_case", "direct_template"],
+                "options": [
+                    {"value": "civil_suit", "label_en": "Civil Suit", "label_gu": "સિવિલ સૂટ"},
+                    {"value": "regular_civil_suit", "label_en": "Regular Civil Suit", "label_gu": "રેગ્યુલર સિવિલ સૂટ"},
+                    {"value": "special_civil_suit", "label_en": "Special Civil Suit", "label_gu": "સ્પેશિયલ સિવિલ સૂટ"},
+                    {"value": "commercial_suit", "label_en": "Commercial Suit", "label_gu": "કોમર્શિયલ સૂટ"},
+                    {"value": "execution", "label_en": "Execution", "label_gu": "એક્ઝિક્યુશન"},
+                    {"value": "misc_civil_app", "label_en": "Miscellaneous Civil Application", "label_gu": "મિસલેનિયસ સિવિલ અરજી"},
+                    {"value": "criminal_case", "label_en": "Criminal Case", "label_gu": "ક્રિમિનલ કેસ"},
+                    {"value": "criminal_complaint", "label_en": "Criminal Complaint", "label_gu": "ક્રિમિનલ ફરિયાદ"},
+                    {"value": "criminal_misc_app", "label_en": "Criminal Miscellaneous Application", "label_gu": "ક્રિમિનલ મિસ. અરજી"},
+                    {"value": "sessions_case", "label_en": "Sessions Case", "label_gu": "સેશન્સ કેસ"},
+                    {"value": "summons_case", "label_en": "Summons Case", "label_gu": "સમન્સ કેસ"},
+                    {"value": "warrant_case", "label_en": "Warrant Case", "label_gu": "વોરંટ કેસ"},
+                    {"value": "other", "label_en": "Other", "label_gu": "અન્ય"},
+                ],
+            },
+            {
+                "key": "case_number",
+                "label_en": "Case Number",
+                "label_gu": "કેસ નંબર",
+                "type": "text",
+                "required": True,
+                "source": "case_number",
+                "mode": ["saved_case", "direct_template"],
+                "placeholder": "દા.ત. ૧૦૧/૨૦૨૪",
+            },
+            {
+                "key": "party_1_role",
+                "label_en": "Party 1 Role",
+                "label_gu": "પક્ષકાર-૧ની ભૂમિકા",
+                "type": "radio",
+                "required": True,
+                "default": "ફરિયાદી",
+                "options": [
+                    {"value": "ફરિયાદી", "label_en": "Complainant", "label_gu": "ફરિયાદી"},
+                    {"value": "અરજદાર", "label_en": "Applicant", "label_gu": "અરજદાર"},
+                    {"value": "વાદી", "label_en": "Plaintiff", "label_gu": "વાદી"},
+                ],
+            },
+            {
+                "key": "party_1_name",
+                "label_en": "Party 1 Name",
+                "label_gu": "પક્ષકાર - ૧ નું નામ",
+                "type": "text",
+                "required": True,
+                "source": "case_party_name",
+                "mode": ["saved_case", "direct_template"],
+                "placeholder": "પક્ષકાર - ૧ નું નામ",
+            },
+            {
+                "key": "party_2_role",
+                "label_en": "Party 2 Role",
+                "label_gu": "પક્ષકાર-૨ ની ભૂમિકા",
+                "type": "radio",
+                "required": True,
+                "default": "આરોપી",
+                "options": [
+                    {"value": "આરોપી", "label_en": "Accused", "label_gu": "આરોપી"},
+                    {"value": "સામાવાળા", "label_en": "Opponent", "label_gu": "સામાવાળા"},
+                    {"value": "પ્રતિવાદી", "label_en": "Defendant", "label_gu": "પ્રતિવાદી"},
+                ],
+            },
+            {
+                "key": "party_2_name",
+                "label_en": "Party 2 Name",
+                "label_gu": "પક્ષકાર - ૨ નું નામ",
+                "type": "text",
+                "required": True,
+                "source": "case_opposite_party_name",
+                "mode": ["saved_case", "direct_template"],
+                "placeholder": "પક્ષકાર - ૨ નું નામ",
+            },
+            {
+                "key": "advocate_for",
+                "label_en": "Advocate Side",
+                "label_gu": "કોના તરફે એડવોકેટ",
+                "type": "select",
+                "required": True,
+                "options": [
+                    {"value": "complainant", "label_en": "For the Complainant", "label_gu": "ફરિયાદી તરફે"},
+                    {"value": "applicant", "label_en": "For the Applicant", "label_gu": "અરજદાર તરફે"},
+                    {"value": "plaintiff", "label_en": "For the Plaintiff", "label_gu": "વાદી તરફે"},
+                    {"value": "accused", "label_en": "For the Accused", "label_gu": "આરોપી તરફે"},
+                    {"value": "opponent", "label_en": "For the Opponent", "label_gu": "સામાવાળા તરફે"},
+                    {"value": "defendant", "label_en": "For the Defendant", "label_gu": "પ્રતિવાદી તરફે"},
+                ],
+            },
+            {
+                "key": "date",
+                "label_en": "Application Date",
+                "label_gu": "અરજીની તારીખ",
+                "type": "date",
+                "required": True,
+                "default": "today",
+            },
+            {
+                "key": "place",
+                "label_en": "Place",
+                "label_gu": "સ્થળ",
+                "type": "text",
+                "required": False,
+                "placeholder": "તાલુકા અને જીલ્લા માંથી આપોઆપ આવશે",
+            },
+        ],
+        "settings": {
+            "page_size": "A4",
+            "margin_top_cm": 2.0,
+            "margin_bottom_cm": 2.0,
+            "margin_left_cm": 4.0,
+            "margin_right_cm": 4.0,
+            "gujarati_font": "LohitGujarati",
+            "gujarati_font_docx": "Lohit Gujarati",
+            "english_font": "Times-Roman",
+            "english_font_docx": "Times New Roman",
+            "body_size": 13,
+            "heading_size": 15,
+            "body_size_en": 13,
+            "heading_size_en": 15,
+            "line_spacing": 18.0,
+            "line_spacing_en": 16.5,
+            "paragraph_spacing": 5.0,
+            "first_line_indent_pt": 28.35,
+            "block_align": [
+                {"contains": "મુકામ :-", "align": "center", "bold": True, "indent": False},
+                {"prefix": "Place:", "align": "center", "bold": True, "indent": False},
+                {"prefix": "WITHDRAWAL PURSHIS", "align": "center", "bold": True, "underline": True, "indent": False},
+            ],
+        },
+        "content_gu": """મહેરબાન {{court_name}} સાહેબશ્રીની કોર્ટમાં,
+
+મુકામ :- {{taluka_place}}
+
+{{case_type}} નં. : {{case_number}}
+
+{{party_1_role}} :- {{party_1_name}}
+
+વિરુદ્ધ
+
+{{party_2_role}} :- {{party_2_name}}
+
+વિડ્રો પુરસીસ
+
+સદર કામમાં અમો {{advocate_for_role}}ના એડવોકેટ આપ નામદાર કોર્ટમાં પુરસીસથી જાહેર કરીએ છીએ કે .....
+
+સદર કેસમાં અમો આપ નામદાર કોર્ટ સમક્ષ હાજર રહી આજ રોજ આ કામના સામાવાળા સાથે સુખદ સમાધાન કરેલ હોઈ, અમો આ કેસ {{case_type}} નં. {{case_number}} આગળ ચલાવવા માંગતા નથી, અમે આ વિડ્રો પુરસીસથી જાહેર કરીએ છીએ.
+
+વધુમાં અમોએ અમારી સ્વતંત્ર ઇચ્છાથી તથા કોઈપણ જાતના દબાણ, ધાક-ધમકી કે લાલચ વગર સમાધાન કરેલ છે અને સમાધાન મુજબ આગળની કાર્યવાહી કરવા સંમત છીએ.
+
+સદર વિડ્રો પુરસીસ રેકોર્ડ પર લઈ યોગ્ય તે હુકમ કરવા મહેરબાની કરશો.
+
+તારીખ : {{date}}
+
+સ્થળ : {{place}}
+
+----------
+
+{{advocate_signature_text}}""",
+        "content_en": """In the Court of the Hon'ble {{court_name}},
+
+Place: {{taluka_place}}
+
+{{case_type}} No. : {{case_number}}
+
+{{party_1_role}} :- {{party_1_name}}
+
+Versus
+
+{{party_2_role}} :- {{party_2_name}}
+
+WITHDRAWAL PURSHIS
+
+In the above matter, we, through the Advocate for the {{advocate_for_role}}, respectfully submit this Purshis before this Hon'ble Court and state as under:
+
+That in the present case, we have appeared before this Hon'ble Court and have amicably settled the dispute with the opposing party today. In view of the said amicable settlement, we do not wish to proceed further with the present case bearing {{case_type}} No. {{case_number}}, and accordingly submit this Withdrawal Purshis.
+
+We further state that the settlement has been arrived at of our own free will and volition, without any pressure, threat, coercion or inducement of any kind, and that we agree to proceed in accordance with the terms of the settlement.
+
+We therefore respectfully request this Hon'ble Court to take this Withdrawal Purshis on record and pass an appropriate order.
+
+Date : {{date}}
+
+Place : {{place}}
+
+----------
+
+{{advocate_signature_text}}""",
+    },
 ]
 
 # Template-level page-size defaults (admin-controlled via template settings).

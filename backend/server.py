@@ -133,6 +133,7 @@ CANONICAL_TEMPLATE_IDS = [
     "fs_right_closure_application",
     "fs_right_reopen_application",
     "dastaveji_purava_list",
+    "withdraw_purshis",
 ]
 
 TEMPLATE_CANONICAL_MAP = {
@@ -247,6 +248,18 @@ TEMPLATE_CANONICAL_MAP = {
     "દસ્તાવેજી પુરાવા લિસ્ટ": "dastaveji_purava_list",
     "પુરાવા લીસ્ટ": "dastaveji_purava_list",
     "પુરાવા લિસ્ટ": "dastaveji_purava_list",
+
+    # Withdrawal Purshish variants (વિડ્રો પુરસીસ / Withdrawal Purshis)
+    "withdraw_purshis_gu": "withdraw_purshis",
+    "withdraw_purshis_en": "withdraw_purshis",
+    "withdrawal_purshis": "withdraw_purshis",
+    "widraw_purshish": "withdraw_purshis",
+    "withdraw": "withdraw_purshis",
+    "withdrawal": "withdraw_purshis",
+    "વિડ્રો પુરસીસ": "withdraw_purshis",
+    "વિડ્રો પુરશીસ": "withdraw_purshis",
+    "વિથડ્રો પુરસીસ": "withdraw_purshis",
+    "કેસ પાછો ખેંચવા પુરસીસ": "withdraw_purshis",
 }
 
 def resolve_canonical_template_id(template_id: str) -> str:
@@ -469,6 +482,7 @@ _SETTING_DEFAULTS = {
         "samadhan_purshish",
         "warrant_no_hath_bido_apvani_arji",
         "dastaveji_purava_list",
+        "withdraw_purshis",
     ],
 }
 _SETTING_DESCRIPTIONS = {
@@ -4260,6 +4274,17 @@ def _get_canonical_dastaveji_purava_list_template() -> Optional[dict]:
     return next((t for t in TEMPLATES if t.get("id") == "dastaveji_purava_list"), None)
 
 
+def _get_canonical_withdraw_purshis_template() -> Optional[dict]:
+    try:
+        from test_seed_data import TEMPLATES as _TEST_TPLS
+        match = next((t for t in _TEST_TPLS if t.get("id") == "withdraw_purshis"), None)
+        if match:
+            return match
+    except Exception:
+        pass
+    return next((t for t in TEMPLATES if t.get("id") == "withdraw_purshis"), None)
+
+
 
 
 async def _ensure_seed_complete() -> None:
@@ -5024,6 +5049,30 @@ async def _ensure_seed_complete() -> None:
                             update_dict["status"] = "published"
                         if update_dict:
                             await doc_ref_dp.update(update_dict)
+                            invalidate_published_templates_cache()
+            if "withdraw_purshis" not in deleted_ids:
+                doc_ref_wp = db.collection("templates").document("withdraw_purshis")
+                snap_wp = await doc_ref_wp.get()
+                wp_seed = _get_canonical_withdraw_purshis_template()
+                if wp_seed:
+                    if not snap_wp.exists:
+                        await doc_ref_wp.set({
+                            **wp_seed,
+                            "status": "published",
+                            "updated_at": now().isoformat(),
+                            "created_at": now().isoformat(),
+                        })
+                        invalidate_published_templates_cache()
+                    else:
+                        cur_wp = snap_wp.to_dict()
+                        update_dict = {}
+                        for fld in ("content_gu", "content_en", "settings", "fields", "category", "categories", "name_gu", "name_en", "aliases"):
+                            if cur_wp.get(fld) != wp_seed.get(fld):
+                                update_dict[fld] = wp_seed.get(fld)
+                        if cur_wp.get("status") != "published":
+                            update_dict["status"] = "published"
+                        if update_dict:
+                            await doc_ref_wp.update(update_dict)
                             invalidate_published_templates_cache()
     except Exception as e:
         logger.warning(f"Could not heal templates in db: {e}")
@@ -5938,6 +5987,22 @@ async def _get_published_templates() -> list:
                         }))
                     except Exception:
                         pass
+
+        found_wp = any((t.get("id") == "withdraw_purshis" or t.get("template_id") == "withdraw_purshis") for t in db_templates)
+        if not found_wp and "withdraw_purshis" not in deleted_ids:
+            wp_seed = _get_canonical_withdraw_purshis_template()
+            if wp_seed:
+                db_templates.append(dict(wp_seed))
+                if db is not None:
+                    try:
+                        asyncio.create_task(db.collection("templates").document("withdraw_purshis").set({
+                            **wp_seed,
+                            "status": "published",
+                            "updated_at": now().isoformat(),
+                            "created_at": now().isoformat(),
+                        }))
+                    except Exception:
+                        pass
     
     canonical_seeds_all = _get_all_seed_templates()
     canonical_map = {t["id"]: t for t in canonical_seeds_all if t.get("id")}
@@ -5966,7 +6031,7 @@ async def _get_published_templates() -> list:
         if canon_id in canonical_map:
             merged = dict(canonical_map[canon_id])
             merged.update({k: v for k, v in t.items() if v is not None})
-            if canon_id in ("warrant_rad_karvani_arji", "ulat_tapas_no_haq_bandh_karavani_arji", "ulat_tapas_no_haq_kholvani_arji", "samadhan_purshish", "warrant_no_hath_bido_apvani_arji", "dastaveji_purava_list"):
+            if canon_id in ("warrant_rad_karvani_arji", "ulat_tapas_no_haq_bandh_karavani_arji", "ulat_tapas_no_haq_kholvani_arji", "samadhan_purshish", "warrant_no_hath_bido_apvani_arji", "dastaveji_purava_list", "withdraw_purshis"):
                 merged["fields"] = canonical_map[canon_id]["fields"]
                 merged["settings"] = canonical_map[canon_id]["settings"]
                 merged["content_gu"] = canonical_map[canon_id]["content_gu"]
@@ -6669,6 +6734,11 @@ async def _get_template_by_id(template_id: str) -> Optional[dict]:
         dp_seed = _get_canonical_dastaveji_purava_list_template()
         if dp_seed and "dastaveji_purava_list" not in deleted_ids:
             return {**dp_seed, "format_version": dp_seed.get("format_version") or NYAYSETU_LEGAL_FORMAT_V1}
+
+    if not t and (base_cand in ("withdraw_purshis", "withdrawal_purshis", "widraw_purshish", "withdraw", "withdrawal") or resolve_canonical_template_id(template_id) == "withdraw_purshis"):
+        wp_seed = _get_canonical_withdraw_purshis_template()
+        if wp_seed and "withdraw_purshis" not in deleted_ids:
+            return {**wp_seed, "format_version": wp_seed.get("format_version") or NYAYSETU_LEGAL_FORMAT_V1}
 
     if not t and (base_cand == "certified_copy_application" or template_id in ("certified_copy_application", "certified_copy_application_gu", "certified_copy_application_en")):
         cc_seed = _get_canonical_certified_copy_template()
@@ -8657,6 +8727,18 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
     if is_dastaveji_purava_app:
         _resolve_dastaveji_purava_list_context(ctx, values, case, language, _tal, _dist)
 
+    is_withdraw_purshis_app = tpl_id in (
+        "withdraw_purshis",
+        "withdraw_purshis_gu",
+        "withdraw_purshis_en",
+        "withdrawal_purshis",
+        "widraw_purshish",
+        "withdraw",
+        "withdrawal",
+    )
+    if is_withdraw_purshis_app:
+        _resolve_withdraw_purshis_context(ctx, values, case, language, _tal, _dist)
+
     # Ensure template keys are clean strings (never None or undefined)
     for k in (
         "court_name", "court", "district", "taluka", "taluka_place",
@@ -8674,7 +8756,7 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
         "warrant_date", "accused_name_role",
         "reason", "custom_reason", "reason_text", "reopen_reason", "reopen_reason_other",
         "aank_number", "document_index_from", "document_index_to",
-        "evidence_table", "party_signature_text",
+        "evidence_table", "party_signature_text", "advocate_signature_text",
         "date", "place", "advocate_name",
     ):
         if k not in ctx or ctx[k] is None:
@@ -8770,15 +8852,15 @@ def _resolve_taluka_id_for_value(raw_tal) -> str:
     return ""
 
 
-def _resolve_dastaveji_purava_list_context(
+def _normalize_taluka_roles_and_date(
     ctx: dict,
     values: dict,
     case: Optional[dict],
     language: str,
     localized_taluka: str,
     localized_district: str,
-) -> None:
-    """Normalize taluka-district ordering, 6-role signature text, and dynamic evidence table."""
+) -> Optional[str]:
+    """Shared normalizer for strict Taluka-before-District ordering, 6-role mapping, and date preservation."""
     raw_dist = (
         values.get("district_id")
         if "district_id" in values
@@ -8825,10 +8907,14 @@ def _resolve_dastaveji_purava_list_context(
         p_pair = _resolve_evidence_role_pair(raw_p)
         ctx[p_key] = p_pair[lang_idx] if p_pair else (str(ctx.get(p_key) or "").strip() or default_pair[lang_idx])
 
+    if "date" in values and not str(values.get("date") or "").strip():
+        ctx["date"] = ""
+        ctx["date_display"] = ""
+
+    adv_role: Optional[str] = None
     if "advocate_for" in values and not str(values.get("advocate_for") or "").strip():
         ctx["advocate_for"] = ""
         ctx["advocate_for_role"] = ""
-        ctx["party_signature_text"] = ""
     else:
         raw_adv_for = values.get("advocate_for") if "advocate_for" in values else ctx.get("advocate_for")
         adv_pair = _resolve_evidence_role_pair(raw_adv_for)
@@ -8839,19 +8925,26 @@ def _resolve_dastaveji_purava_list_context(
             ctx["advocate_for_role"] = adv_role
             ctx["selected_party_role"] = adv_role
             ctx["representing_party_role"] = adv_role
-            ctx["party_signature_text"] = (
-                f"{adv_role}ની સહી." if language == "gu" else f"{adv_role}'s Signature."
-            )
-            ctx["advocate_name"] = f"{adv_role} ના એડવોકેટ" if language == "gu" else f"Advocate for {adv_role}"
         else:
             ctx["advocate_for_role"] = ""
-            ctx["party_signature_text"] = ""
+    return adv_role
 
-    if "date" in values:
-        raw_app_date = str(values.get("date") or "").strip()
-        if not raw_app_date:
-            ctx["date"] = ""
-            ctx["date_display"] = ""
+
+def _resolve_dastaveji_purava_list_context(
+    ctx: dict,
+    values: dict,
+    case: Optional[dict],
+    language: str,
+    localized_taluka: str,
+    localized_district: str,
+) -> None:
+    """Normalize taluka-district ordering, 6-role signature text, and dynamic evidence table."""
+    adv_role = _normalize_taluka_roles_and_date(ctx, values, case, language, localized_taluka, localized_district)
+    if adv_role:
+        ctx["party_signature_text"] = f"{adv_role}ની સહી." if language == "gu" else f"{adv_role}'s Signature."
+        ctx["advocate_name"] = f"{adv_role} ના એડવોકેટ" if language == "gu" else f"Advocate for {adv_role}"
+    else:
+        ctx["party_signature_text"] = ""
 
     raw_items = values.get("evidence_items") if isinstance(values.get("evidence_items"), list) else ctx.get("evidence_items")
     sanitized_items = []
@@ -8881,6 +8974,25 @@ def _resolve_dastaveji_purava_list_context(
     ctx["evidence_table"] = "\n".join(table_lines)
 
 
+def _resolve_withdraw_purshis_context(
+    ctx: dict,
+    values: dict,
+    case: Optional[dict],
+    language: str,
+    localized_taluka: str,
+    localized_district: str,
+) -> None:
+    """Normalize taluka-district ordering, 6-role advocate signature label, and date for Withdrawal Purshis."""
+    adv_role = _normalize_taluka_roles_and_date(ctx, values, case, language, localized_taluka, localized_district)
+    if adv_role:
+        sig = f"{adv_role} ના એડવોકેટ." if language == "gu" else f"Advocate for the {adv_role}."
+        ctx["advocate_signature_text"] = sig
+        ctx["advocate_name"] = sig
+    else:
+        ctx["advocate_signature_text"] = ""
+        ctx["advocate_name"] = ""
+
+
 def _validate_page_size(page_size: Optional[str]) -> None:
     if page_size and str(page_size).upper() not in ("A4", "LEGAL"):
         raise HTTPException(422, "page_size must be 'A4' or 'Legal'")
@@ -8905,13 +9017,15 @@ def validate_template_requirements(t: dict, ctx: dict, language: str = "en", raw
             raise HTTPException(400, msg)
 
     is_dastaveji_purava = (t.get("id") == "dastaveji_purava_list" or resolve_canonical_template_id(t.get("id") or "") == "dastaveji_purava_list")
-    if is_dastaveji_purava:
+    is_withdraw_purshis = (t.get("id") == "withdraw_purshis" or resolve_canonical_template_id(t.get("id") or "") == "withdraw_purshis")
+    if is_dastaveji_purava or is_withdraw_purshis:
         if not str(ctx.get("date") or "").strip():
             msg = "કૃપા કરીને અરજીની તારીખ દાખલ કરો." if language == "gu" else "Please enter the Application Date."
             raise HTTPException(400, msg)
         if not str(ctx.get("advocate_for_role") or "").strip():
             msg = "કૃપા કરીને કોના તરફે એડવોકેટ છો તે પસંદ કરો." if language == "gu" else "Please select Advocate Side."
             raise HTTPException(400, msg)
+    if is_dastaveji_purava:
         raw_items = (
             raw_values.get("evidence_items")
             if raw_values is not None and "evidence_items" in raw_values

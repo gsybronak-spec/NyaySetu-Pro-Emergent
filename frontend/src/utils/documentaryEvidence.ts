@@ -9,6 +9,7 @@ export interface RolePair {
 }
 
 export const DASTAVEJI_PURAVA_LIST_TEMPLATE_ID = "dastaveji_purava_list";
+export const WITHDRAW_PURSHIS_TEMPLATE_ID = "withdraw_purshis";
 
 const EVIDENCE_ROLE_MAP: Record<string, RolePair> = {
   complainant: { gu: "ફરિયાદી", en: "Complainant" },
@@ -45,6 +46,16 @@ export function isDastavejiPuravaListTemplate(templateId?: string | null): boole
   if (!templateId) return false;
   const clean = String(templateId).trim().replace(/_(gu|en)$/, "");
   return clean === DASTAVEJI_PURAVA_LIST_TEMPLATE_ID;
+}
+
+export function isWithdrawPurshisTemplate(templateId?: string | null): boolean {
+  if (!templateId) return false;
+  const clean = String(templateId).trim().replace(/_(gu|en)$/, "");
+  return (
+    clean === WITHDRAW_PURSHIS_TEMPLATE_ID ||
+    clean === "withdrawal_purshis" ||
+    clean === "widraw_purshish"
+  );
 }
 
 export function createEmptyEvidenceRow(): EvidenceItemRow {
@@ -118,6 +129,15 @@ export function resolveEvidenceSignatureText(
   const role = resolveEvidenceAdvocateRole(advocateFor, language);
   if (!role) return "";
   return language === "gu" ? `${role}ની સહી.` : `${role}'s Signature.`;
+}
+
+export function resolveWithdrawPurshisSignatureText(
+  advocateFor: unknown,
+  language: "en" | "gu"
+): string {
+  const role = resolveEvidenceAdvocateRole(advocateFor, language);
+  if (!role) return "";
+  return language === "gu" ? `${role} ના એડવોકેટ.` : `Advocate for the ${role}.`;
 }
 
 export function resolveLocalizedPlaceFromMaster(

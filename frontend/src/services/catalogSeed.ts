@@ -2004,6 +2004,7 @@ export const SEED_TEMPLATE_ORDER: string[] = [
   "samadhan_purshish",
   "warrant_no_hath_bido_apvani_arji",
   "dastaveji_purava_list",
+  "withdraw_purshis",
 ];
 
 export const SEED_PUBLISHED_TEMPLATES: any[] = [
@@ -2138,6 +2139,14 @@ export const SEED_PUBLISHED_TEMPLATES: any[] = [
     template_id: "dastaveji_purava_list",
     name_gu: "દસ્તાવેજી પુરાવા લીસ્ટ",
     name_en: "List of Documentary Evidence",
+    category: "General",
+    categories: ["Civil", "Criminal", "General"],
+  },
+  {
+    id: "withdraw_purshis",
+    template_id: "withdraw_purshis",
+    name_gu: "વિડ્રો પુરસીસ",
+    name_en: "Withdrawal Purshis",
     category: "General",
     categories: ["Civil", "Criminal", "General"],
   },
