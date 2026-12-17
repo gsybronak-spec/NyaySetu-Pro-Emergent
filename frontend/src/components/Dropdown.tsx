@@ -6,6 +6,12 @@ import { useAppLanguage } from "@/src/context/AppLanguageContext";
 import { Radius, Spacing } from "@/src/theme/tokens";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { useKeyboardHeight } from "@/src/hooks/useKeyboardHeight";
+import {
+  canClearDropdown,
+  getDropdownClearAccessibilityLabel,
+  getDropdownClearLabel,
+  hasDropdownValue,
+} from "@/src/utils/dropdown";
 
 export interface Option {
   id: string;
@@ -29,6 +35,12 @@ interface Props {
   error?: string | null;
   onRetry?: () => void;
   emptyMessage?: string;
+  allowClear?: boolean;
+  required?: boolean;
+  clearLabel?: string;
+  onClear?: () => void;
+  validationError?: string | null;
+  language?: "en" | "gu";
 }
 
 export function Dropdown({
@@ -46,13 +58,24 @@ export function Dropdown({
   error = null,
   onRetry,
   emptyMessage,
+  allowClear,
+  required = false,
+  clearLabel,
+  onClear,
+  validationError = null,
+  language,
 }: Props) {
   const { colors } = useTheme();
-  const { t, ui } = useAppLanguage();
+  const { t, ui, appLang } = useAppLanguage();
+  const activeLang = language || appLang;
   const { isDesktop } = useResponsive();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const { keyboardHeight } = useKeyboardHeight();
+  const hasValue = hasDropdownValue(value);
+  const canClear = canClearDropdown({ value, disabled, required, allowClear });
+  const clearText = getDropdownClearLabel(activeLang, clearLabel);
+  const clearA11yLabel = getDropdownClearAccessibilityLabel(label, activeLang, clearLabel);
   const showSearch = searchable ?? (Array.isArray(options) && options.length > 8);
   const selected = useMemo(() => {
     const valStr = value ? String(value).toLowerCase() : "";
@@ -93,32 +116,94 @@ export function Dropdown({
     setQuery("");
   };
 
+  const handleClear = () => {
+    if (!canClear) return;
+    close();
+    onClear?.();
+    onChange("");
+  };
+
+  const displayLabel = selected
+    ? selected.label
+    : hasValue && typeof value === "string"
+    ? value
+    : placeholder;
+
+  const triggerA11yLabel = label
+    ? `${label}${selected ? `, ${selected.label}` : hasValue && typeof value === "string" ? `, ${value}` : ""}`
+    : displayLabel;
+
   return (
     <View style={{ marginBottom: Spacing.md }}>
       {label ? (
         <Text style={[styles.label, { color: colors.onSurfaceSecondary }]}>{label}</Text>
       ) : null}
-      <Pressable
-        testID={testID}
-        onPress={() => !disabled && setOpen(true)}
+      <View
         style={[
           styles.field,
           {
             backgroundColor: colors.surfaceSecondary,
-            borderColor: colors.border,
+            borderColor: validationError ? colors.error : colors.border,
           },
           disabled && { opacity: 0.5 },
         ]}
       >
-        <Text style={{ color: selected || value ? colors.onSurface : colors.muted, flex: 1 }} numberOfLines={1}>
-          {selected ? selected.label : (value && typeof value === "string" ? value : placeholder)}
+        <Pressable
+          testID={testID}
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityLabel={triggerA11yLabel}
+          accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
+          onPress={() => !disabled && setOpen(true)}
+          style={styles.fieldTrigger}
+        >
+          <Text style={{ color: hasValue ? colors.onSurface : colors.muted, flex: 1 }} numberOfLines={1}>
+            {displayLabel}
+          </Text>
+          {!canClear &&
+            (loading ? (
+              <ActivityIndicator size="small" color={colors.brandPrimary} />
+            ) : (
+              <Ionicons name="chevron-down" size={18} color={colors.muted} />
+            ))}
+        </Pressable>
+
+        {canClear ? (
+          <View style={styles.fieldActions}>
+            <Pressable
+              testID={testID ? `${testID}-clear-btn` : undefined}
+              accessibilityRole="button"
+              accessibilityLabel={clearA11yLabel}
+              hitSlop={8}
+              onPress={handleClear}
+              style={({ pressed }) => [styles.clearIconBtn, pressed && { opacity: 0.65 }]}
+            >
+              <Ionicons name="close-circle" size={18} color={colors.muted} />
+            </Pressable>
+            <Pressable
+              disabled={disabled}
+              accessible={false}
+              hitSlop={{ top: 10, bottom: 10, right: 8, left: 2 }}
+              onPress={() => !disabled && setOpen(true)}
+              style={styles.chevronBtn}
+            >
+              {loading ? (
+                <ActivityIndicator size="small" color={colors.brandPrimary} />
+              ) : (
+                <Ionicons name="chevron-down" size={18} color={colors.muted} />
+              )}
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+      {validationError ? (
+        <Text
+          testID={testID ? `${testID}-validation-error` : undefined}
+          style={[styles.validationErrorText, { color: colors.error }]}
+        >
+          {validationError}
         </Text>
-        {loading ? (
-          <ActivityIndicator size="small" color={colors.brandPrimary} />
-        ) : (
-          <Ionicons name="chevron-down" size={18} color={colors.muted} />
-        )}
-      </Pressable>
+      ) : null}
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
         <Pressable
@@ -143,8 +228,14 @@ export function Dropdown({
             onPress={(e) => e.stopPropagation()}
           >
             <View style={styles.sheetHead}>
-              <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>{label || "Select"}</Text>
-              <Pressable onPress={close} hitSlop={12} testID={`${testID}-close-btn`}>
+              <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>{label || (activeLang === "gu" ? "પસંદ કરો" : "Select")}</Text>
+              <Pressable
+                onPress={close}
+                hitSlop={12}
+                testID={testID ? `${testID}-close-btn` : undefined}
+                accessibilityRole="button"
+                accessibilityLabel={activeLang === "gu" ? "બંધ કરો" : "Close"}
+              >
                 <Ionicons name="close" size={22} color={colors.onSurface} />
               </Pressable>
             </View>
@@ -158,8 +249,8 @@ export function Dropdown({
               >
                 <Ionicons name="search" size={16} color={colors.muted} />
                 <TextInput
-                  testID={`${testID}-search`}
-                  placeholder={ui("Search options...", "વિકલ્પ શોધો...")}
+                  testID={testID ? `${testID}-search` : undefined}
+                  placeholder={activeLang === "gu" ? "વિકલ્પ શોધો..." : "Search options..."}
                   placeholderTextColor={colors.muted}
                   value={query}
                   onChangeText={setQuery}
@@ -167,18 +258,45 @@ export function Dropdown({
                   style={{ flex: 1, color: colors.onSurface, marginLeft: Spacing.sm, height: "100%" }}
                 />
                 {query.length > 0 ? (
-                  <Pressable onPress={() => setQuery("")} hitSlop={8}>
+                  <Pressable
+                    testID={testID ? `${testID}-search-clear-btn` : undefined}
+                    accessibilityRole="button"
+                    accessibilityLabel={activeLang === "gu" ? "શોધ શબ્દ દૂર કરો" : "Clear search"}
+                    onPress={() => setQuery("")}
+                    hitSlop={8}
+                  >
                     <Ionicons name="close-circle" size={16} color={colors.muted} />
                   </Pressable>
                 ) : null}
               </View>
             ) : null}
 
+            {canClear ? (
+              <Pressable
+                testID={testID ? `${testID}-clear-opt` : undefined}
+                accessibilityRole="button"
+                accessibilityLabel={clearA11yLabel}
+                onPress={handleClear}
+                style={({ pressed }) => [
+                  styles.clearRow,
+                  {
+                    borderBottomColor: colors.divider,
+                    backgroundColor: pressed ? colors.surfaceSecondary : "transparent",
+                  },
+                ]}
+              >
+                <Ionicons name="close-circle-outline" size={18} color={colors.error} />
+                <Text style={[styles.clearRowText, { color: colors.error }]}>
+                  {clearText}
+                </Text>
+              </Pressable>
+            ) : null}
+
             {loading ? (
               <View style={styles.centerBox}>
                 <ActivityIndicator size="small" color={colors.brandPrimary} />
                 <Text style={{ color: colors.muted, marginTop: Spacing.sm, fontSize: 13 }}>
-                  {ui("Loading options...", "માહિતી લોડ થઈ રહી છે...")}
+                  {activeLang === "gu" ? "માહિતી લોડ થઈ રહી છે..." : ui("Loading options...", "માહિતી લોડ થઈ રહી છે...")}
                 </Text>
               </View>
             ) : error ? (
@@ -191,7 +309,7 @@ export function Dropdown({
                   <Pressable
                     onPress={onRetry}
                     style={[styles.retryBtn, { backgroundColor: colors.brandPrimary }]}
-                    testID={`${testID}-retry-btn`}
+                    testID={testID ? `${testID}-retry-btn` : undefined}
                   >
                     <Text style={{ color: colors.onBrandPrimary, fontWeight: "700", fontSize: 13 }}>
                       {t("retry")}
@@ -205,7 +323,9 @@ export function Dropdown({
                   testID={testID ? `${testID}-empty-text` : undefined}
                   style={{ color: colors.muted, textAlign: "center", fontSize: 14 }}
                 >
-                  {query.trim() ? ui("No matches found", "કોઈ પરિણામ મળ્યું નથી") : (emptyMessage || ui("No options available", "કોઈ વિકલ્પ ઉપલબ્ધ નથી"))}
+                  {query.trim()
+                    ? (activeLang === "gu" ? "કોઈ પરિણામ મળ્યું નથી" : "No matches found")
+                    : (emptyMessage || (activeLang === "gu" ? "કોઈ વિકલ્પ ઉપલબ્ધ નથી" : "No options available"))}
                 </Text>
               </View>
             ) : (
@@ -282,6 +402,45 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     flexDirection: "row",
     alignItems: "center",
+  },
+  fieldTrigger: {
+    flex: 1,
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  fieldActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginLeft: Spacing.xs,
+    gap: Spacing.xs,
+  },
+  clearIconBtn: {
+    padding: 4,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chevronBtn: {
+    paddingLeft: 2,
+    minHeight: 48,
+    justifyContent: "center",
+  },
+  validationErrorText: {
+    fontSize: 12,
+    marginTop: 4,
+    fontWeight: "500",
+  },
+  clearRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm + 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: Spacing.sm,
+  },
+  clearRowText: {
+    fontSize: 14,
+    fontWeight: "600",
   },
   backdrop: {
     flex: 1,

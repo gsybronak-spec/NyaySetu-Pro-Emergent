@@ -56,6 +56,7 @@ import { LanguageSelectModal } from "@/src/components/LanguageSelectModal";
 import { ActualPdfViewer, BlocksPaperPreview } from "@/src/components/ActualPdfViewer";
 import { ProtectedDocumentPreview } from "@/src/components/ProtectedDocumentPreview";
 import { safeBack } from "@/src/utils/navigation";
+import { applyTemplateDropdownDependencies } from "@/src/utils/dropdown";
 
 type Step = "fields" | "preview" | "output";
 
@@ -630,6 +631,7 @@ export default function TemplateApplication() {
       );
       if (k === "court") next["court_name"] = v;
       if (k === "court_name") next["court"] = v;
+      applyTemplateDropdownDependencies(next, k, v);
       if ((templateId === "closing_purshish" || templateId === "closing_argument_right_application" || templateId === "reopen_right_to_argue_application" || templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish" || templateId === "warrant_no_hath_bido_apvani_arji" || templateId === "document_exhibit_application" || templateId === "aanke_padvani_arji") && (k === "advocate_for" || k === "party_1_role" || k === "party_2_role")) {
         const curAdvFor = k === "advocate_for" ? v : next["advocate_for"];
         if (curAdvFor) {
@@ -640,56 +642,17 @@ export default function TemplateApplication() {
         }
       }
       if (templateId === "reopen_right_to_argue_application" && k === "district") {
-        const distVal = v;
+        const distVal = next["district"];
         const distObj = districts.find((d: any) => d.id === distVal || d.gu === distVal || d.en === distVal);
         const distLabel = distObj ? (language === "gu" ? distObj.gu : distObj.en) : (distVal || "");
         next["place"] = distLabel || "";
       }
       if ((templateId === "exemption_arji" || templateId === "dd_karavani_arji" || templateId === "mudat_arji" || templateId === "fs_right_closure_application" || templateId === "fs_right_reopen_application" || templateId === "kam_board_par_levani_arji" || templateId === "warrant_rad_karvani_arji" || templateId === "ulat_tapas_no_haq_bandh_karavani_arji" || templateId === "ulat_tapas_no_haq_kholvani_arji" || templateId === "samadhan_purshish" || templateId === "warrant_no_hath_bido_apvani_arji" || templateId === "document_exhibit_application" || templateId === "aanke_padvani_arji") && (k === "district" || k === "taluka")) {
-        const curDist = k === "district" ? v : next["district"];
-        const curTal = k === "taluka" ? v : next["taluka"];
+        const curDist = next["district"];
+        const curTal = next["taluka"];
         const distObj = districts.find((d: any) => d.id === curDist || d.gu === curDist || d.en === curDist);
         const distLabel = distObj ? (language === "gu" ? distObj.gu : distObj.en) : (curDist || "");
         next["place"] = curTal ? `${curTal}, ${distLabel}` : (distLabel || "");
-      }
-      if (templateId === "ulat_tapas_no_haq_kholvani_arji" && (k === "reason" || k === "reopen_reason")) {
-        if (v !== "અન્ય" && v !== "other" && v !== "Other") {
-          next["custom_reason"] = "";
-          next["reopen_reason_other"] = "";
-        }
-      }
-      if (templateId === "warrant_rad_karvani_arji" && k === "absence_reason") {
-        if (v !== "અન્ય" && v !== "other" && v !== "Other") {
-          next["absence_reason_custom"] = "";
-          next["absence_reason_other"] = "";
-        }
-      }
-      if (templateId === "kam_board_par_levani_arji" && k === "urgent_reason") {
-        if (v !== "અન્ય" && v !== "other" && v !== "Other") {
-          next["urgent_reason_custom"] = "";
-        }
-      }
-      if (templateId === "fs_right_reopen_application" && k === "fs_failure_reason") {
-        if (v !== "અન્ય" && v !== "other" && v !== "Other") {
-          next["fs_failure_reason_custom"] = "";
-        }
-      }
-      if (templateId === "dd_karavani_arji" && k === "dismissal_reason") {
-        if (v !== "અન્ય" && v !== "other" && v !== "Other") {
-          next["dismissal_reason_custom"] = "";
-        }
-      }
-      if (templateId === "mudat_arji" && k === "adjournment_reason") {
-        if (v !== "અન્ય" && v !== "other" && v !== "Other") {
-          next["other_adjournment_reason"] = "";
-          next["adjournment_reason_custom"] = "";
-        }
-      }
-      if (templateId === "certified_copy_application" && k === "copy_request_purpose") {
-        if (v !== "અન્ય" && v !== "other" && v !== "Other") {
-          next["other_copy_request_purpose"] = "";
-          next["copy_request_purpose_custom"] = "";
-        }
       }
       valuesRef.current = next;
       return next;
@@ -1521,20 +1484,13 @@ export default function TemplateApplication() {
   );
 
   const handleCourtSelect = (v: string, fieldKey?: string) => {
-    if (v === "other") {
+    const cleanVal = v ? String(v).trim() : "";
+    if (cleanVal === "other") {
       if (fieldKey) update(fieldKey, "other");
       update("court", "other");
-      update("court_name", "other");
-      update("court_id", null);
-      update("court_source", "custom");
     } else {
-      if (fieldKey) update(fieldKey, v);
-      update("court", v);
-      update("court_name", v);
-      update("court_id", v);
-      update("court_source", "catalog");
-      update("custom_court_name_gu", "");
-      update("custom_court_name_en", "");
+      if (fieldKey) update(fieldKey, cleanVal);
+      update("court", cleanVal);
     }
   };
 
@@ -1631,6 +1587,8 @@ export default function TemplateApplication() {
               testID="field-court"
               label={label}
               placeholder={language === "gu" ? "કોર્ટ પસંદ કરો" : "Select court"}
+              language={language}
+              required={Boolean(f.required)}
               value={isOther ? "other" : (fvalue || values.court || values.court_name || null)}
               emptyMessage={language === "gu" ? "કોઈ કોર્ટ ઉપલબ્ધ નથી. કૃપા કરીને એડમિનિસ્ટ્રેટરનો સંપર્ક કરો." : "No courts available. Please contact administrator."}
               options={courtOptions}
@@ -1688,6 +1646,8 @@ export default function TemplateApplication() {
             testID={`field-${f.key}`}
             label={label}
             placeholder={language === "gu" ? "પસંદ કરો..." : "Select..."}
+            language={language}
+            required={Boolean(f.required)}
             value={fvalue || null}
             options={opts}
             onChange={(v) => update(f.key, v)}
@@ -2159,19 +2119,19 @@ export default function TemplateApplication() {
                 <Dropdown
                   testID="field-district"
                   searchable
+                  required
+                  language={language}
                   label={(language === "gu" ? "જિલ્લો" : "District") + " *"}
                   placeholder={language === "gu" ? "જિલ્લો પસંદ કરો" : "Select district"}
                   value={values.district || null}
                   options={districtOptions}
-                  onChange={(v) => {
-                    update("district", v);
-                    update("taluka", "");
-                  }}
+                  onChange={(v) => update("district", v)}
                 />
 
                 <Dropdown
                   testID="field-taluka"
                   searchable
+                  language={language}
                   label={language === "gu" ? "તાલુકો (વૈકલ્પિક)" : "Taluka (Optional)"}
                   placeholder={language === "gu" ? "તાલુકો પસંદ કરો" : "Select taluka"}
                   value={values.taluka || null}
@@ -2186,6 +2146,8 @@ export default function TemplateApplication() {
                       <Dropdown
                         testID="field-court"
                         searchable
+                        required
+                        language={language}
                         label={(language === "gu" ? "કોર્ટનું નામ" : "Court Name") + " *"}
                         placeholder={language === "gu" ? "કોર્ટ પસંદ કરો" : "Select court"}
                         value={isOther ? "other" : (values.court || values.court_name || null)}
@@ -2205,13 +2167,14 @@ export default function TemplateApplication() {
                       <Dropdown
                         testID="field-case_type"
                         searchable
+                        required
+                        language={language}
                         label={(language === "gu" ? "કેસનો પ્રકાર" : "Case Type") + " *"}
                         placeholder={language === "gu" ? "કેસનો પ્રકાર પસંદ કરો" : "Select case type"}
                         value={isOtherCaseType ? "other" : (values.case_type || null)}
                         options={caseTypeOptions}
                         onChange={(v) => {
                           update("case_type", v);
-                          update("case_type_id", v);
                           setCustomCaseTypeError(undefined);
                         }}
                       />

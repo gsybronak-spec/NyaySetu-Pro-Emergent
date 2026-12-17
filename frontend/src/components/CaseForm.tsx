@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -16,6 +16,7 @@ import { catalogCache } from "@/src/services/catalogCache";
 import { Radius, Spacing } from "@/src/theme/tokens";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { safeBack } from "@/src/utils/navigation";
+import { applyCaseFormFieldChange } from "@/src/utils/dropdown";
 
 export interface CaseFormValues {
   language: "en" | "gu";
@@ -229,6 +230,8 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
   const [dynamicFields, setDynamicFields] = useState<any[]>([]);
   const [customValues, setCustomValues] = useState<Record<string, any>>(initial?.custom_fields || {});
   const [formError, setFormError] = useState<string | null>(null);
+  const formRef = useRef<CaseFormValues>(form);
+  formRef.current = form;
 
   useEffect(() => {
     catalogCache.getCaseTypes().then(setCaseTypes);
@@ -248,6 +251,8 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
           }
         })
         .catch(() => setDynamicFields([]));
+    } else {
+      setDynamicFields([]);
     }
   }, [form.case_type_id]);
 
@@ -280,16 +285,7 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
   }, [form.district_id]);
 
   const onDistrictChange = (dId: string) => {
-    setForm((f) => ({
-      ...f,
-      district_id: dId,
-      taluka_id: null,
-      court_id: null,
-      court_source: "catalog",
-      court_custom: "",
-      custom_court_name_gu: "",
-      custom_court_name_en: "",
-    }));
+    update("district_id", dId);
   };
 
   const language = form.language;
@@ -308,39 +304,20 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
   ];
 
   const onCourtChange = (v: string | null) => {
-    if (v === "other") {
-      setForm((f) => ({
-        ...f,
-        court_id: "other",
-        court_source: "custom",
-      }));
-    } else {
-      setForm((f) => ({
-        ...f,
-        court_id: v,
-        court_source: "catalog",
-        custom_court_name_gu: "",
-        custom_court_name_en: "",
-        court_custom: "",
-      }));
-    }
+    update("court_id", v);
   };
 
   const update = (k: keyof CaseFormValues, v: any) => {
     if (formError) setFormError(null);
-    if (k === "complaint_type" && v === "private") {
-      setForm((f) => ({ ...f, complaint_type: v, police_station_id: null, police_station_custom: "" }));
-      setCustomValues((prev) => {
-        const next = { ...prev };
-        delete next.fir_number;
-        delete next.police_station;
-        delete next.investigating_officer;
-        delete next.arrest_date;
-        return next;
-      });
-      return;
+    const dynamicKeys = dynamicFields.map((df) => df.key);
+    const keyStr = String(k);
+    const snapshotForm = formRef.current;
+    setForm((f) => applyCaseFormFieldChange(f, customValues, keyStr, v, dynamicKeys).form);
+    if (keyStr === "case_type_id" || keyStr === "complaint_type") {
+      setCustomValues((prevCustom) =>
+        applyCaseFormFieldChange(snapshotForm, prevCustom, keyStr, v, dynamicKeys).customValues
+      );
     }
-    setForm((f) => ({ ...f, [k]: v }));
   };
   const updateCustom = (k: string, v: any) => {
     if (formError) setFormError(null);
@@ -422,14 +399,15 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
   const showLaw = form.complaint_type === "private";
   const showOther = form.complaint_type === "other";
 
-  // Keep stored custom field keys editable even if the admin form config changed (edit persistence).
+  // Keep stored custom field keys editable even if the admin form config changed (edit persistence),
+  // unless the user cleared the Case Type.
   const orphanCustomFields = useMemo(() => {
-    if (!initial?.custom_fields) return [];
+    if (!form.case_type_id || !initial?.custom_fields) return [];
     const configKeys = new Set(dynamicFields.map((df) => df.key));
     return Object.keys(initial.custom_fields)
-      .filter((k) => !configKeys.has(k))
+      .filter((k) => !configKeys.has(k) && customValues[k] !== undefined)
       .map((k) => ({ key: k, label_en: k, label_gu: k, type: "text", required: false, order: 99 }));
-  }, [dynamicFields, initial?.custom_fields]);
+  }, [form.case_type_id, dynamicFields, initial?.custom_fields, customValues]);
 
   const allDynamicFields = useMemo(() => {
     const fields = [...dynamicFields, ...orphanCustomFields];
@@ -471,6 +449,11 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
     // 1. Resolve autofill_map against client context for any empty mapped fields (D1).
     const ctx = buildClientContext(form, districts);
     const finalCustom: Record<string, any> = { ...customValues };
+    if (!form.case_type_id && initial?.custom_fields) {
+      for (const prevKey of Object.keys(initial.custom_fields)) {
+        finalCustom[prevKey] = null;
+      }
+    }
     if (form.complaint_type === "private") {
       delete finalCustom.fir_number;
       delete finalCustom.police_station;
@@ -500,9 +483,9 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
       court_custom: isCustomCourt ? (form.custom_court_name_en?.trim() || form.custom_court_name_gu?.trim()) : null,
       court: isCustomCourt
         ? (form.language === "gu" ? form.custom_court_name_gu?.trim() : form.custom_court_name_en?.trim())
-        : undefined,
+        : null,
       client_name: form.party_name || undefined,
-      client_district: (form.language === "gu" ? d?.gu : d?.en) || d?.en || undefined,
+      client_district: d ? ((form.language === "gu" ? d.gu : d.en) || d.en || null) : null,
       custom_fields: finalCustom,
     };
     onSubmit(payload);
@@ -535,7 +518,19 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
         );
       case "select": {
         const opts = (df.options || []).map((o: any) => ({ id: o.value ?? o.key, label: pickLabel(o) }));
-        return <Dropdown key={df.key} testID={`dynamic-select-${df.key}`} label={label} placeholder="Select..." value={value || null} options={opts} onChange={setVal} />;
+        return (
+          <Dropdown
+            key={df.key}
+            testID={`dynamic-select-${df.key}`}
+            label={label}
+            placeholder={language === "gu" ? "પસંદ કરો..." : "Select..."}
+            language={language}
+            allowClear
+            value={value || null}
+            options={opts}
+            onChange={setVal}
+          />
+        );
       }
       case "radio": {
         const opts = df.options || [];

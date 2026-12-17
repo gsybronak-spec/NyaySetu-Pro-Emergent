@@ -579,6 +579,7 @@ export function ProfileForm({ mode, onSuccess, onCancel }: ProfileFormProps) {
               label="District / City *"
               placeholder="Select your district / city"
               searchable
+              required
               value={district}
               options={districts.map((d: any) => ({
                 id: d.id,
