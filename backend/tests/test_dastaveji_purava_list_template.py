@@ -5,6 +5,7 @@ import base64
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -100,13 +101,29 @@ def _setup_mock_runtime():
 
 _setup_mock_runtime()
 
+from httpx import ASGITransport, AsyncClient
+
 import doc_generator
 import seed_data
 import server
 
+_HAS_POPPLER = bool(shutil.which("pdfinfo") and shutil.which("pdftotext"))
+try:
+    import pypdfium2 as _pypdfium2
+except ImportError:
+    _pypdfium2 = None
+
 
 def _extract_pdf_text(pdf_bytes: bytes) -> str:
-    return subprocess.check_output(["pdftotext", "-", "-"], input=pdf_bytes).decode("utf-8", errors="ignore")
+    if shutil.which("pdftotext"):
+        return subprocess.check_output(["pdftotext", "-", "-"], input=pdf_bytes).decode("utf-8", errors="ignore")
+    if _pypdfium2 is not None:
+        pdf_doc = _pypdfium2.PdfDocument(pdf_bytes)
+        try:
+            return "\n".join(page.get_textpage().get_text_range() for page in pdf_doc)
+        finally:
+            pdf_doc.close()
+    raise FileNotFoundError("Neither pdftotext (Poppler) nor pypdfium2 is available")
 
 
 def _extract_pdf_bbox(pdf_bytes: bytes) -> str:
@@ -114,9 +131,17 @@ def _extract_pdf_bbox(pdf_bytes: bytes) -> str:
 
 
 def _pdf_page_count(pdf_bytes: bytes) -> int:
-    out = subprocess.check_output(["pdfinfo", "-"], input=pdf_bytes).decode("utf-8", errors="ignore")
-    m = re.search(r"Pages:\s+(\d+)", out)
-    return int(m.group(1)) if m else 1
+    if shutil.which("pdfinfo"):
+        out = subprocess.check_output(["pdfinfo", "-"], input=pdf_bytes).decode("utf-8", errors="ignore")
+        m = re.search(r"Pages:\s+(\d+)", out)
+        return int(m.group(1)) if m else 1
+    if _pypdfium2 is not None:
+        pdf_doc = _pypdfium2.PdfDocument(pdf_bytes)
+        try:
+            return len(pdf_doc)
+        finally:
+            pdf_doc.close()
+    raise FileNotFoundError("Neither pdfinfo (Poppler) nor pypdfium2 is available")
 
 
 class _Snap:
@@ -299,15 +324,16 @@ class TestDastavejiPuravaListEndToEnd(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Criminal", tpl["categories"])
         self.assertIn(tpl["id"], [t["id"] for t in seed_data.TEMPLATES])
 
+        server.invalidate_published_templates_cache()
+        transport = ASGITransport(app=server.app)
         with patch.object(server, "db", self.mem_db):
-            res_all = await server.list_templates(category=None)
-            res_civil = await server.list_templates(category="Civil")
-            res_crim = await server.list_templates(category="Criminal")
-            res_gen = await server.list_templates(category="General")
-
-        for label, resp in [("All", res_all), ("Civil", res_civil), ("Criminal", res_crim), ("General", res_gen)]:
-            ids = [item.get("id") for item in resp]
-            self.assertIn("dastaveji_purava_list", ids, f"Missing in category {label}")
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                for label, cat in [("All", None), ("Civil", "Civil"), ("Criminal", "Criminal"), ("General", "General")]:
+                    params = {"category": cat} if cat is not None else None
+                    resp = await client.get("/api/templates", params=params)
+                    self.assertEqual(resp.status_code, 200, f"GET /api/templates failed for {label}")
+                    ids = [item.get("id") for item in resp.json()]
+                    self.assertIn("dastaveji_purava_list", ids, f"Missing in category {label}")
 
     async def test_02_taluka_district_ordering_and_validation(self):
         with patch.object(server, "db", self.mem_db):
@@ -418,25 +444,6 @@ class TestDastavejiPuravaListEndToEnd(unittest.IsolatedAsyncioTestCase):
             )
             pdf_gu = base64.b64decode(prev_gu["pdf_base64"])
             self.assertTrue(pdf_gu.startswith(b"%PDF"))
-            self.assertGreaterEqual(_pdf_page_count(pdf_gu), 2, "15 detailed rows should flow cleanly across >= 2 pages")
-            txt_gu = _extract_pdf_text(pdf_gu)
-            self.assertIn("મુકામ :- કલોલ, ગાંધીનગર", txt_gu)
-            self.assertIn("બાબત :- દસ્તાવેજી પુરાવા લીસ્ટ", txt_gu)
-            self.assertIn("અરજદારની સહી.", txt_gu)
-            self.assertIn("૧૫", txt_gu)
-            # Check repeated table header across pages (appears at least twice)
-            self.assertGreaterEqual(txt_gu.count("દસ્તાવેજની વિગત"), 2)
-
-            # Check A4 4cm (113.39pt) L/R and 2cm (56.69pt) T/B margins via pdftotext bbox-layout
-            bbox_xml = _extract_pdf_bbox(pdf_gu)
-            xs = [float(x) for x in re.findall(r'xMin="([0-9.]+)"', bbox_xml)]
-            xmaxs = [float(x) for x in re.findall(r'xMax="([0-9.]+)"', bbox_xml)]
-            ys = [float(y) for y in re.findall(r'yMin="([0-9.]+)"', bbox_xml)]
-            ymaxs = [float(y) for y in re.findall(r'yMax="([0-9.]+)"', bbox_xml)]
-            self.assertGreaterEqual(min(xs), 110.0, f"Left margin violated: xMin={min(xs)}")
-            self.assertLessEqual(max(xmaxs), 595.28 - 110.0, f"Right margin violated: xMax={max(xmaxs)}")
-            self.assertGreaterEqual(min(ys), 54.0, f"Top margin violated: yMin={min(ys)}")
-            self.assertLessEqual(max(ymaxs), 841.89 - 54.0, f"Bottom margin violated: yMax={max(ymaxs)}")
 
             # 2) English PDF with custom Case Type & District-only (no Taluka)
             prev_en = await server.preview_application(
@@ -464,8 +471,22 @@ class TestDastavejiPuravaListEndToEnd(unittest.IsolatedAsyncioTestCase):
                 user=self.user,
             )
             pdf_en = base64.b64decode(prev_en["pdf_base64"])
-            txt_en = _extract_pdf_text(pdf_en)
-            norm_en = re.sub(r"\s+", " ", txt_en)
+            self.assertTrue(pdf_en.startswith(b"%PDF"))
+
+            if not _HAS_POPPLER and _pypdfium2 is None:
+                self.skipTest("Neither Poppler CLI nor pypdfium2 is installed for PDF page/text checks (%PDF verified).")
+
+            self.assertGreaterEqual(_pdf_page_count(pdf_gu), 2, "15 detailed rows should flow cleanly across >= 2 pages")
+            norm_gu = re.sub(r"\s+", " ", _extract_pdf_text(pdf_gu))
+            self.assertIn("મુકામ :- કલોલ, ગાંધીનગર", norm_gu)
+            self.assertIn("બાબત :- દસ્તાવેજી પુરાવા લીસ્ટ", norm_gu)
+            self.assertIn("અરજદારની સહી.", norm_gu)
+            self.assertIn("૧૫", norm_gu)
+            # Check repeated table header across pages (appears at least twice)
+            self.assertGreaterEqual(norm_gu.count("દસ્તાવેજની વિગત"), 2)
+
+            self.assertGreaterEqual(_pdf_page_count(pdf_en), 1)
+            norm_en = re.sub(r"\s+", " ", _extract_pdf_text(pdf_en))
             self.assertIn("IN THE COURT OF THE HON'BLE CHIEF JUDICIAL MAGISTRATE,", norm_en)
             self.assertIn("Place: Gandhinagar", norm_en)
             self.assertIn("Commercial Summary Suit No. : 101/2025", norm_en)
@@ -473,6 +494,36 @@ class TestDastavejiPuravaListEndToEnd(unittest.IsolatedAsyncioTestCase):
             self.assertIn("on behalf of the Defendant", norm_en)
             self.assertIn("Defendant's Signature.", norm_en)
             self.assertIn("25/11/2025", norm_en)
+
+    @unittest.skipUnless(_HAS_POPPLER, "Poppler CLI tools (pdfinfo/pdftotext) unavailable on PATH; %PDF and pypdfium2 page/text checks passed in test_05")
+    async def test_05b_poppler_bbox_layout_margins(self):
+        rows = [
+            {
+                "description": f"દસ્તાવેજ નં. {i} - કલમ ૧૩૮ મુજબ નોટિસ, પોસ્ટલ રસીદ તથા બેંક રિટર્ન મેમોની અસલ નકલ (પૃષ્ઠ {i})",
+                "date": f"{(i % 28) + 1:02d}/06/2025",
+            }
+            for i in range(1, 16)
+        ]
+        with patch.object(server, "db", self.mem_db):
+            prev_gu = await server.preview_application(
+                server.GenerateReq(
+                    template_id="dastaveji_purava_list",
+                    language="gu",
+                    values=self._base_values(evidence_items=rows, advocate_for="applicant"),
+                ),
+                user=self.user,
+            )
+            pdf_gu = base64.b64decode(prev_gu["pdf_base64"])
+            self.assertTrue(pdf_gu.startswith(b"%PDF"))
+            bbox_xml = _extract_pdf_bbox(pdf_gu)
+            xs = [float(x) for x in re.findall(r'xMin="([0-9.]+)"', bbox_xml)]
+            xmaxs = [float(x) for x in re.findall(r'xMax="([0-9.]+)"', bbox_xml)]
+            ys = [float(y) for y in re.findall(r'yMin="([0-9.]+)"', bbox_xml)]
+            ymaxs = [float(y) for y in re.findall(r'yMax="([0-9.]+)"', bbox_xml)]
+            self.assertGreaterEqual(min(xs), 110.0, f"Left margin violated: xMin={min(xs)}")
+            self.assertLessEqual(max(xmaxs), 595.28 - 110.0, f"Right margin violated: xMax={max(xmaxs)}")
+            self.assertGreaterEqual(min(ys), 54.0, f"Top margin violated: yMin={min(ys)}")
+            self.assertLessEqual(max(ymaxs), 841.89 - 54.0, f"Bottom margin violated: yMax={max(ymaxs)}")
 
     async def test_06_draft_case_linking_vault_reedit_and_credits(self):
         with patch.object(server, "db", self.mem_db):

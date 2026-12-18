@@ -4,6 +4,7 @@
 import base64
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -99,16 +100,46 @@ def _setup_mock_runtime():
 
 _setup_mock_runtime()
 
+from httpx import ASGITransport, AsyncClient
+
 import seed_data
 import server
 
+_HAS_POPPLER = bool(shutil.which("pdfinfo") and shutil.which("pdftotext"))
+try:
+    import pypdfium2 as _pypdfium2
+except ImportError:
+    _pypdfium2 = None
+
 
 def _extract_pdf_text(pdf_bytes: bytes) -> str:
-    return subprocess.check_output(["pdftotext", "-", "-"], input=pdf_bytes).decode("utf-8", errors="ignore")
+    if shutil.which("pdftotext"):
+        return subprocess.check_output(["pdftotext", "-", "-"], input=pdf_bytes).decode("utf-8", errors="ignore")
+    if _pypdfium2 is not None:
+        pdf_doc = _pypdfium2.PdfDocument(pdf_bytes)
+        try:
+            return "\n".join(page.get_textpage().get_text_range() for page in pdf_doc)
+        finally:
+            pdf_doc.close()
+    raise FileNotFoundError("Neither pdftotext (Poppler) nor pypdfium2 is available")
 
 
 def _extract_pdf_bbox(pdf_bytes: bytes) -> str:
     return subprocess.check_output(["pdftotext", "-bbox-layout", "-", "-"], input=pdf_bytes).decode("utf-8", errors="ignore")
+
+
+def _pdf_page_count(pdf_bytes: bytes) -> int:
+    if shutil.which("pdfinfo"):
+        out = subprocess.check_output(["pdfinfo", "-"], input=pdf_bytes).decode("utf-8", errors="ignore")
+        m = re.search(r"Pages:\s+(\d+)", out)
+        return int(m.group(1)) if m else 1
+    if _pypdfium2 is not None:
+        pdf_doc = _pypdfium2.PdfDocument(pdf_bytes)
+        try:
+            return len(pdf_doc)
+        finally:
+            pdf_doc.close()
+    raise FileNotFoundError("Neither pdfinfo (Poppler) nor pypdfium2 is available")
 
 
 class _Snap:
@@ -282,10 +313,15 @@ class TestWithdrawPurshisEndToEnd(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Criminal", tpl["categories"])
         self.assertIn(tpl["id"], [t["id"] for t in seed_data.TEMPLATES])
 
+        server.invalidate_published_templates_cache()
+        transport = ASGITransport(app=server.app)
         with patch.object(server, "db", self.mem_db):
-            for cat in (None, "Civil", "Criminal", "General"):
-                resp = await server.list_templates(category=cat)
-                self.assertIn("withdraw_purshis", [x.get("id") for x in resp], f"Missing in category {cat}")
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                for cat in (None, "Civil", "Criminal", "General"):
+                    params = {"category": cat} if cat is not None else None
+                    resp = await client.get("/api/templates", params=params)
+                    self.assertEqual(resp.status_code, 200, f"GET /api/templates failed for {cat}")
+                    self.assertIn("withdraw_purshis", [x.get("id") for x in resp.json()], f"Missing in category {cat}")
 
     async def test_02_taluka_district_ordering_and_optional_taluka(self):
         with patch.object(server, "db", self.mem_db):
@@ -369,23 +405,6 @@ class TestWithdrawPurshisEndToEnd(unittest.IsolatedAsyncioTestCase):
             )
             pdf_gu = base64.b64decode(res_gu["pdf_base64"])
             self.assertTrue(pdf_gu.startswith(b"%PDF"))
-            txt_gu = re.sub(r"\s+", " ", _extract_pdf_text(pdf_gu))
-            self.assertIn("મુકામ :- કલોલ, ગાંધીનગર", txt_gu)
-            self.assertIn("ક્રિમિનલ કેસ નં. : 555/2025", txt_gu)
-            self.assertIn("વિડ્રો પુરસીસ", txt_gu)
-            self.assertIn("અમો આ કેસ ક્રિમિનલ કેસ નં. 555/2025 આગળ ચલાવવા માંગતા નથી", txt_gu)
-            self.assertIn("અરજદાર ના એડવોકેટ.", txt_gu)
-
-            # A4 margins: 4cm L/R (~113.39pt) and 2cm T/B (~56.69pt)
-            bbox_gu = _extract_pdf_bbox(pdf_gu)
-            xs = [float(x) for x in re.findall(r'xMin="([0-9.]+)"', bbox_gu)]
-            xmaxs = [float(x) for x in re.findall(r'xMax="([0-9.]+)"', bbox_gu)]
-            ys = [float(y) for y in re.findall(r'yMin="([0-9.]+)"', bbox_gu)]
-            ymaxs = [float(y) for y in re.findall(r'yMax="([0-9.]+)"', bbox_gu)]
-            self.assertGreaterEqual(min(xs), 110.0)
-            self.assertLessEqual(max(xmaxs), 595.28 - 110.0)
-            self.assertGreaterEqual(min(ys), 54.0)
-            self.assertLessEqual(max(ymaxs), 841.89 - 54.0)
 
             res_en = await server.preview_application(
                 server.GenerateReq(
@@ -408,6 +427,19 @@ class TestWithdrawPurshisEndToEnd(unittest.IsolatedAsyncioTestCase):
             )
             pdf_en = base64.b64decode(res_en["pdf_base64"])
             self.assertTrue(pdf_en.startswith(b"%PDF"))
+
+            if not _HAS_POPPLER and _pypdfium2 is None:
+                self.skipTest("Neither Poppler CLI nor pypdfium2 is installed for PDF page/text checks (%PDF verified).")
+
+            self.assertGreaterEqual(_pdf_page_count(pdf_gu), 1)
+            txt_gu = re.sub(r"\s+", " ", _extract_pdf_text(pdf_gu))
+            self.assertIn("મુકામ :- કલોલ, ગાંધીનગર", txt_gu)
+            self.assertIn("ક્રિમિનલ કેસ નં. : 555/2025", txt_gu)
+            self.assertIn("વિડ્રો પુરસીસ", txt_gu)
+            self.assertIn("અમો આ કેસ ક્રિમિનલ કેસ નં. 555/2025 આગળ ચલાવવા માંગતા નથી", txt_gu)
+            self.assertIn("અરજદાર ના એડવોકેટ.", txt_gu)
+
+            self.assertGreaterEqual(_pdf_page_count(pdf_en), 1)
             txt_en = re.sub(r"\s+", " ", _extract_pdf_text(pdf_en))
             self.assertIn("IN THE COURT OF THE HON'BLE CHIEF JUDICIAL MAGISTRATE,", txt_en)
             self.assertIn("Place: Gandhinagar", txt_en)
@@ -416,6 +448,29 @@ class TestWithdrawPurshisEndToEnd(unittest.IsolatedAsyncioTestCase):
             self.assertIn("present case bearing Regular Civil Suit No. 777/2025", txt_en)
             self.assertIn("Date : 15/08/2025", txt_en)
             self.assertIn("Advocate for the Plaintiff.", txt_en)
+
+    @unittest.skipUnless(_HAS_POPPLER, "Poppler CLI tools (pdfinfo/pdftotext) unavailable on PATH; %PDF and pypdfium2 page/text checks passed in test_05")
+    async def test_05b_poppler_bbox_layout_margins(self):
+        with patch.object(server, "db", self.mem_db):
+            res_gu = await server.preview_application(
+                server.GenerateReq(
+                    template_id="withdraw_purshis",
+                    language="gu",
+                    values=self._base_values(case_type="criminal_case", case_number="555/2025", advocate_for="applicant"),
+                ),
+                user=self.user,
+            )
+            pdf_gu = base64.b64decode(res_gu["pdf_base64"])
+            self.assertTrue(pdf_gu.startswith(b"%PDF"))
+            bbox_gu = _extract_pdf_bbox(pdf_gu)
+            xs = [float(x) for x in re.findall(r'xMin="([0-9.]+)"', bbox_gu)]
+            xmaxs = [float(x) for x in re.findall(r'xMax="([0-9.]+)"', bbox_gu)]
+            ys = [float(y) for y in re.findall(r'yMin="([0-9.]+)"', bbox_gu)]
+            ymaxs = [float(y) for y in re.findall(r'yMax="([0-9.]+)"', bbox_gu)]
+            self.assertGreaterEqual(min(xs), 110.0)
+            self.assertLessEqual(max(xmaxs), 595.28 - 110.0)
+            self.assertGreaterEqual(min(ys), 54.0)
+            self.assertLessEqual(max(ymaxs), 841.89 - 54.0)
 
     async def test_06_draft_save_reopen_edit_vault_no_duplicate_no_extra_credit(self):
         with patch.object(server, "db", self.mem_db):
