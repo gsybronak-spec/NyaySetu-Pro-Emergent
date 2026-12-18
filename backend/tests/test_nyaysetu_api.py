@@ -147,7 +147,8 @@ class TestCatalog:
         assert r.status_code == 200
         plans = r.json()
         ids = {p["id"] for p in plans}
-        assert {"single", "plan_299", "plan_499", "plan_999"}.issubset(ids)
+        assert {"single", "plan_299", "plan_499"}.issubset(ids)
+        assert "plan_999" not in ids
 
     def test_quote(self, session):
         r = session.get(f"{API}/catalog/quote")

@@ -1,7 +1,7 @@
 // Authoritative Google Play SKU configuration and display helpers for Android credit packs.
-// Note: Website continues using Razorpay INR pricing (₹9, ₹299, ₹499, ₹999).
-// Android uses Google Play Billing exclusively; ₹9 (`single`) remains disabled on Android
-// until Play Console India INR pricing eligibility (>= ₹10 floor) is confirmed.
+// Note: Website continues using Razorpay INR pricing (₹9, ₹299, ₹499).
+// Android uses Google Play Billing exclusively and renders the live displayPrice
+// returned by Google Play for nyaysetu_credits_9, nyaysetu_credits_299, and nyaysetu_credits_499.
 
 export const GOOGLE_PLAY_PACKAGE_NAME = "com.emergent.nyaysetupro.l2myp0";
 
@@ -28,11 +28,7 @@ export const GOOGLE_PLAY_PRODUCTS: Record<string, PlayProductMeta> = {
     planId: "single",
     productId: "nyaysetu_credits_9",
     credits: 1,
-    enabledOnAndroid: false,
-    unavailableReasonEn:
-      "₹9 Single Pack is unavailable on Android until Google Play pricing is confirmed.",
-    unavailableReasonGu:
-      "Google Play પ્રાઇસ કન્ફર્મ થાય ત્યાં સુધી Android પર ₹9 સિંગલ પેક ઉપલબ્ધ નથી.",
+    enabledOnAndroid: true,
   },
   plan_299: {
     planId: "plan_299",
@@ -44,12 +40,6 @@ export const GOOGLE_PLAY_PRODUCTS: Record<string, PlayProductMeta> = {
     planId: "plan_499",
     productId: "nyaysetu_credits_499",
     credits: 251,
-    enabledOnAndroid: true,
-  },
-  plan_999: {
-    planId: "plan_999",
-    productId: "nyaysetu_credits_999",
-    credits: 1111,
     enabledOnAndroid: true,
   },
 };

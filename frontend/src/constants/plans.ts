@@ -44,17 +44,15 @@ export const DEFAULT_PLANS: CatalogPlan[] = [
     description: "251 template credits — most popular among advocates",
     active: true,
   },
-  {
-    id: "plan_999",
-    name: "Premium Pack",
-    price: 999,
-    credits: 1111,
-    popular: false,
-    per_template: 0.9,
-    description: "1,111 template credits — maximum value at ₹0.90/template",
-    active: true,
-  },
 ];
+
+export const REMOVED_PLAN_IDS = new Set(["plan_999"]);
+
+export function filterAllowedPlans<T extends { id?: string; active?: boolean }>(plans: T[]): T[] {
+  return (Array.isArray(plans) ? plans : []).filter(
+    (p) => p && !REMOVED_PLAN_IDS.has(String(p.id || ""))
+  );
+}
 
 let inMemoryPlans: CatalogPlan[] = DEFAULT_PLANS;
 let inMemoryWallet: { balance: number; total_used: number } | null = null;
@@ -64,8 +62,9 @@ export function getCachedPlans(): CatalogPlan[] {
 }
 
 export function setCachedPlans(plans: CatalogPlan[]): void {
-  if (Array.isArray(plans) && plans.length > 0) {
-    inMemoryPlans = plans;
+  const clean = filterAllowedPlans(plans);
+  if (clean.length > 0) {
+    inMemoryPlans = clean;
   }
 }
 

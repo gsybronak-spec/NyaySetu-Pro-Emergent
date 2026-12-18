@@ -20,7 +20,7 @@ Key Features:
 • Case Master Auto-Fill: Store court names, district, case number, party roles, and advocate profile details once and reuse them across routine applications.
 • Live Document Preview & Saved Drafts: Auto-save in-progress drafts and preview formatted layouts before downloading final outputs.
 • Document Vault & Print-Ready Exports: Re-open and manage previously generated documents from Vault and export in PDF, Microsoft Word (.docx), LibreOffice (.odt), or PNG formats with 40mm left filing margins and A4 or Legal page sizing.
-• Flexible Credit Packs: New accounts receive 50 free welcome credits on signup. Previewing documents and saving drafts require zero credits; optional pay-as-you-go credit packs (₹9, ₹299, ₹499, ₹999) never expire.
+• Flexible Credit Packs: New accounts receive 50 free welcome credits on signup. Previewing documents and saving drafts require zero credits; optional pay-as-you-go credit packs (₹9/₹10 Single Pack, ₹299, ₹499) never expire.
 
 Important Notice:
 NyaySetu Pro is an independent software drafting tool. It is NOT affiliated with, endorsed by, or connected to any court, tribunal, Bar Council, or government authority. It does not provide legal advice, create an attorney-client relationship, or guarantee acceptance of any generated document by any court or authority. Users are solely responsible for reviewing accuracy, wording, attachments, court fees, and signatures before filing.

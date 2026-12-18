@@ -13,7 +13,7 @@ import { useResponsive } from "@/src/hooks/useResponsive";
 import { DesktopPage } from "@/src/components/DesktopPage";
 import { safeBack } from "@/src/utils/navigation";
 import { useAuth } from "@/src/context/AuthContext";
-import { getCachedPlans, setCachedPlans, getCachedWallet, setCachedWallet } from "@/src/constants/plans";
+import { filterAllowedPlans, getCachedPlans, setCachedPlans, getCachedWallet, setCachedWallet } from "@/src/constants/plans";
 import { resolveAndroidPlanDisplay } from "@/src/constants/playProducts";
 import { usePlayBilling } from "@/src/services/playBilling";
 import {
@@ -64,8 +64,11 @@ export default function Subscription() {
           api.wallet().catch(() => getCachedWallet() || { balance: user?.wallet_balance ?? 0, total_used: user?.total_credits_used ?? 0 }),
         ]);
         if (active && Array.isArray(p) && p.length > 0) {
-          setPlans(p);
-          setCachedPlans(p);
+          const filtered = filterAllowedPlans(p);
+          if (filtered.length > 0) {
+            setPlans(filtered);
+            setCachedPlans(filtered);
+          }
         }
         if (active && w && typeof w === "object") {
           setWallet(w);
@@ -189,7 +192,9 @@ export default function Subscription() {
           <View style={{ flex: 1 }}>
             <Text style={{ color: colors.onSurface, fontSize: 16, fontWeight: "700" }}>{p.name}</Text>
             <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>
-              {isSingle ? ui("One-time payment", "એક વખતની ચુકવણી") : ui(`${p.credits} template credits`, `${p.credits} અરજી ક્રેડિટ્સ`)}
+              {isSingle
+                ? ui("1 template credit • One-time", "૧ અરજી ક્રેડિટ • એક વખતની ચુકવણી")
+                : ui(`${p.credits} template credits`, `${p.credits} અરજી ક્રેડિટ્સ`)}
             </Text>
           </View>
           <View style={{ alignItems: "flex-end" }}>

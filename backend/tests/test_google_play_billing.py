@@ -228,26 +228,56 @@ class TestGooglePlayBilling(unittest.IsolatedAsyncioTestCase):
     def _auth(self, tok: str) -> dict:
         return {"Authorization": f"Bearer {tok}"}
 
-    async def test_config_exposes_exact_credits_and_keeps_single_disabled(self):
+    async def test_config_exposes_three_enabled_plans_without_999(self):
         transport = ASGITransport(app=server.app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             res = await client.get("/api/payments/google-play/config")
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertEqual(data["package_name"], "com.emergent.nyaysetupro.l2myp0")
+        self.assertEqual(len(data["products"]), 3)
         by_plan = {p["plan_id"]: p for p in data["products"]}
+        self.assertEqual(set(by_plan.keys()), {"single", "plan_299", "plan_499"})
         self.assertEqual(by_plan["single"]["product_id"], "nyaysetu_credits_9")
         self.assertEqual(by_plan["single"]["credits"], 1)
-        self.assertFalse(by_plan["single"]["enabled_android"])
+        self.assertTrue(by_plan["single"]["enabled_android"])
         self.assertEqual(by_plan["plan_299"]["product_id"], "nyaysetu_credits_299")
         self.assertEqual(by_plan["plan_299"]["credits"], 51)
         self.assertTrue(by_plan["plan_299"]["enabled_android"])
         self.assertEqual(by_plan["plan_499"]["product_id"], "nyaysetu_credits_499")
         self.assertEqual(by_plan["plan_499"]["credits"], 251)
         self.assertTrue(by_plan["plan_499"]["enabled_android"])
-        self.assertEqual(by_plan["plan_999"]["product_id"], "nyaysetu_credits_999")
-        self.assertEqual(by_plan["plan_999"]["credits"], 1111)
-        self.assertTrue(by_plan["plan_999"]["enabled_android"])
+
+    async def test_removed_plan_999_blocked_everywhere(self):
+        # Even if a stale DB record for plan_999 exists, catalog, admin, Razorpay, and Play block it
+        self.mem_db._store.setdefault("plans", {})["plan_999"] = {
+            "id": "plan_999", "name": "Legacy 999", "price": 999, "credits": 1111, "active": True
+        }
+        server.invalidate_plans_cache()
+        transport = ASGITransport(app=server.app)
+        with patch.object(server, "RAZORPAY_KEY_ID", "rzp_id"), \
+             patch.object(server, "RAZORPAY_KEY_SECRET", "rzp_sec"), \
+             patch.object(server, "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", self.sa_json):
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                cat = await client.get("/api/catalog/plans")
+                self.assertEqual({p["id"] for p in cat.json()}, {"single", "plan_299", "plan_499"})
+                adm = await client.get("/api/admin/plans", headers=self._auth(self.admin_token))
+                self.assertNotIn("plan_999", {p["id"] for p in adm.json()})
+                adm_get = await client.get("/api/admin/plans/plan_999", headers=self._auth(self.admin_token))
+                self.assertEqual(adm_get.status_code, 404)
+                rz_ord = await client.post(
+                    "/api/payments/razorpay/create-order",
+                    headers=self._auth(self.token_a),
+                    json={"plan_id": "plan_999"},
+                )
+                self.assertEqual(rz_ord.status_code, 404)
+                gp_ver = await client.post(
+                    "/api/payments/google-play/verify",
+                    headers=self._auth(self.token_a),
+                    json={"product_id": "nyaysetu_credits_999", "purchase_token": "tok_removed_999_abcdef"},
+                )
+                self.assertEqual(gp_ver.status_code, 400)
+        server.invalidate_plans_cache()
 
     async def test_unconfigured_credentials_fail_safe_503(self):
         transport = ASGITransport(app=server.app)
@@ -299,7 +329,6 @@ class TestGooglePlayBilling(unittest.IsolatedAsyncioTestCase):
             ("nyaysetu_credits_9", "single", 1),
             ("nyaysetu_credits_299", "plan_299", 51),
             ("nyaysetu_credits_499", "plan_499", 251),
-            ("nyaysetu_credits_999", "plan_999", 1111),
         ]
         consume_calls = []
         bal_expected = 10
@@ -410,7 +439,7 @@ class TestGooglePlayBilling(unittest.IsolatedAsyncioTestCase):
                     headers=self._auth(self.token_a),
                     json={
                         "product_id": "nyaysetu_credits_299",
-                        "plan_id": "plan_999",
+                        "plan_id": "plan_499",
                         "purchase_token": "tok_plan_hack_123456",
                     },
                 )
@@ -520,14 +549,14 @@ class TestGooglePlayBilling(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(self.mem_db._store["wallets"][self.user_a["id"]]["balance"], 312)
 
-                # Also seed an existing Razorpay paid transaction (+999 INR) to confirm combined analytics
+                # Also seed an existing Razorpay paid transaction (+499 INR) to confirm combined analytics
                 self.mem_db._store["transactions"]["rp_legacy_1"] = {
                     "id": "rp_legacy_1",
                     "user_id": self.user_b["id"],
-                    "plan_id": "plan_999",
-                    "plan_name": "Chamber Pack",
-                    "amount": 999,
-                    "credits": 1111,
+                    "plan_id": "plan_499",
+                    "plan_name": "Professional Pack",
+                    "amount": 499,
+                    "credits": 251,
                     "status": "success",
                     "provider": "razorpay",
                     "razorpay_payment_id": "pay_legacy_1",
@@ -535,11 +564,11 @@ class TestGooglePlayBilling(unittest.IsolatedAsyncioTestCase):
                     "created_at": "2026-12-10T10:00:00+00:00",
                 }
 
-                # Check revenue before refund: 299 + 499 + 999 = 1797
+                # Check revenue before refund: 299 + 499 + 499 = 1297
                 dash1 = await client.get("/api/admin/dashboard/stats", headers=self._auth(self.admin_token))
                 self.assertEqual(dash1.status_code, 200)
                 self.assertEqual(dash1.json()["paid_payments_count"], 3)
-                self.assertEqual(dash1.json()["total_revenue_inr"], 1797.0)
+                self.assertEqual(dash1.json()["total_revenue_inr"], 1297.0)
 
                 # Run voided-sync twice -> reverses +51 credits once (312 - 51 = 261)
                 v1 = await client.post("/api/payments/google-play/voided-sync", headers=self._auth(self.admin_token))
@@ -577,11 +606,11 @@ class TestGooglePlayBilling(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(r_rtdn.json()["already_reversed"])
                 self.assertEqual(self.mem_db._store["wallets"][self.user_a["id"]]["balance"], 261)
 
-                # Admin revenue analytics after refund: 499 + 999 = 1498 (299 excluded!)
+                # Admin revenue analytics after refund: 499 + 499 = 998 (299 excluded!)
                 dash2 = await client.get("/api/admin/dashboard/stats", headers=self._auth(self.admin_token))
                 self.assertEqual(dash2.status_code, 200)
                 self.assertEqual(dash2.json()["paid_payments_count"], 2)
-                self.assertEqual(dash2.json()["total_revenue_inr"], 1498.0)
+                self.assertEqual(dash2.json()["total_revenue_inr"], 998.0)
 
     async def test_consume_failure_retains_credit_and_retry_is_idempotent(self):
         consume_flag = {"ok": False}

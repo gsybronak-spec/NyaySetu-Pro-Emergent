@@ -125,9 +125,9 @@ async def test_admin_lists_seeded_plans(client, clean_db):
     r = await client.get("/api/admin/plans", headers=headers)
     assert r.status_code == 200
     body = r.json()
-    assert len(body) == 4  # seeded catalog
+    assert len(body) == 3  # seeded catalog (single, plan_299, plan_499)
     ids = {p["id"] for p in body}
-    assert ids == {"single", "plan_299", "plan_499", "plan_999"}
+    assert ids == {"single", "plan_299", "plan_499"}
     assert all(p["active"] is True for p in body)
     # per_template computed
     plan_499 = next(p for p in body if p["id"] == "plan_499")
@@ -259,4 +259,4 @@ async def test_public_catalog_shape_backward_compatible(client, clean_db):
 async def test_seed_plans_is_idempotent(client, clean_db):
     await server.seed_plans()
     await server.seed_plans()
-    assert len(await db.collection("plans").get()) == 4
+    assert len(await db.collection("plans").get()) == 3

@@ -15,7 +15,7 @@ import { useTheme } from "@/src/theme/ThemeContext";
 import { useAppLanguage } from "@/src/context/AppLanguageContext";
 import { Radius, Spacing } from "@/src/theme/tokens";
 import { api } from "@/src/api/client";
-import { getCachedPlans, setCachedPlans, setCachedWallet } from "@/src/constants/plans";
+import { filterAllowedPlans, getCachedPlans, setCachedPlans, setCachedWallet } from "@/src/constants/plans";
 import { resolveAndroidPlanDisplay } from "@/src/constants/playProducts";
 import { useAuth } from "@/src/context/AuthContext";
 import { usePlayBilling } from "@/src/services/playBilling";
@@ -61,7 +61,7 @@ export function PlanPurchaseModal({
         .plans()
         .then((p: any) => {
           const list = Array.isArray(p) ? p : [];
-          const active = list.filter((x: any) => x.active !== false);
+          const active = filterAllowedPlans(list).filter((x: any) => x.active !== false);
           if (active.length > 0) {
             setPlans(active);
             setCachedPlans(active);

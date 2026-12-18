@@ -564,7 +564,6 @@ PLANS = [
     {"id": "single", "name": "Pay Per Template", "price": 9, "credits": 1, "popular": False, "per_template": 9.0},
     {"id": "plan_299", "name": "Starter Pack", "price": 299, "credits": 51, "popular": False, "per_template": 5.86},
     {"id": "plan_499", "name": "Professional Pack", "price": 499, "credits": 251, "popular": True, "per_template": 1.99},
-    {"id": "plan_999", "name": "Premium Pack", "price": 999, "credits": 1111, "popular": False, "per_template": 0.90},
 ]
 
 QUOTES = [

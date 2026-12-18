@@ -376,16 +376,11 @@ GOOGLE_PLAY_ANDROIDPUBLISHER_BASE = os.environ.get(
     "GOOGLE_PLAY_ANDROIDPUBLISHER_BASE", "https://androidpublisher.googleapis.com"
 ).strip()
 GOOGLE_PLAY_WEBHOOK_SECRET = os.environ.get("GOOGLE_PLAY_WEBHOOK_SECRET", "").strip()
-GOOGLE_PLAY_ENABLE_SINGLE_PACK = os.environ.get("GOOGLE_PLAY_ENABLE_SINGLE_PACK", "").strip().lower() in ("1", "true", "yes")
+REMOVED_PLAN_IDS = frozenset({"plan_999"})
 GOOGLE_PLAY_PRODUCT_MAP = {
-    "nyaysetu_credits_9": {
-        "plan_id": "single",
-        "enabled_android_default": False,
-        "unavailable_reason": "₹9 pack is currently unavailable on Android until Google Play pricing is confirmed.",
-    },
-    "nyaysetu_credits_299": {"plan_id": "plan_299", "enabled_android_default": True},
-    "nyaysetu_credits_499": {"plan_id": "plan_499", "enabled_android_default": True},
-    "nyaysetu_credits_999": {"plan_id": "plan_999", "enabled_android_default": True},
+    "nyaysetu_credits_9": {"plan_id": "single", "enabled_android": True},
+    "nyaysetu_credits_299": {"plan_id": "plan_299", "enabled_android": True},
+    "nyaysetu_credits_499": {"plan_id": "plan_499", "enabled_android": True},
 }
 GOOGLE_PLAY_PLAN_TO_SKU = {v["plan_id"]: k for k, v in GOOGLE_PLAY_PRODUCT_MAP.items()}
 _google_play_access_token: Optional[str] = None
@@ -3169,7 +3164,11 @@ async def _load_plans() -> list:
         if _PLANS_CACHE["data"] is not None and now_ts < _PLANS_CACHE["expires_at"]:
             return list(_PLANS_CACHE["data"])
 
-    items = [d.to_dict() async for d in db.collection("plans").limit(200).stream()]
+    items = [
+        d.to_dict()
+        async for d in db.collection("plans").limit(200).stream()
+    ]
+    items = [p for p in items if p.get("id") not in REMOVED_PLAN_IDS]
     if not items:
         items = [dict(p, active=True) for p in PLANS]
 
@@ -3182,6 +3181,8 @@ async def _load_plans() -> list:
 
 async def _get_plan(plan_id: str) -> Optional[dict]:
     """Resolve a plan from the DB, falling back to the seed catalog."""
+    if plan_id in REMOVED_PLAN_IDS:
+        return None
     _snap = await db.collection("plans").document(plan_id).get()
     p = _snap.to_dict() if _snap.exists else None
     if p:
@@ -10076,8 +10077,7 @@ async def google_play_config():
         plan = plans_by_id.get(cfg["plan_id"]) or await _get_plan(cfg["plan_id"])
         if not plan or plan.get("active") is False:
             continue
-        is_single = cfg["plan_id"] == "single"
-        enabled_android = bool(GOOGLE_PLAY_ENABLE_SINGLE_PACK) if is_single else bool(cfg.get("enabled_android_default", True))
+        enabled_android = bool(cfg.get("enabled_android", True))
         products.append({
             "product_id": sku,
             "plan_id": plan["id"],
@@ -13305,6 +13305,8 @@ async def admin_list_plans(admin=Depends(require_super_admin)):
 @admin_api.get("/plans/{plan_id}")
 async def admin_get_plan(plan_id: str, admin=Depends(require_super_admin)):
     """Get single plan detail."""
+    if plan_id in REMOVED_PLAN_IDS:
+        raise HTTPException(404, "Plan not found")
     plan = (await db.collection('plans').document(plan_id).get()).to_dict()
     if not plan:
         seed_plan = next((p for p in PLANS if p["id"] == plan_id), None)
@@ -13359,6 +13361,8 @@ async def admin_create_plan(req: AdminPlanReq, admin=Depends(require_super_admin
 @admin_api.put("/plans/{plan_id}")
 async def admin_update_plan(plan_id: str, req: AdminPlanReq, admin=Depends(require_super_admin)):
     """Update an existing plan (super admin only)."""
+    if plan_id in REMOVED_PLAN_IDS:
+        raise HTTPException(404, "Plan not found")
     existing = (await db.collection('plans').document(plan_id).get()).to_dict()
     ts = now().isoformat()
     if not existing:
@@ -13397,6 +13401,8 @@ async def admin_update_plan(plan_id: str, req: AdminPlanReq, admin=Depends(requi
 
 async def admin_activate_plan(plan_id: str, admin=Depends(require_super_admin)):
     """Activate a plan."""
+    if plan_id in REMOVED_PLAN_IDS:
+        raise HTTPException(404, "Plan not found")
     existing = (lambda _s: _s.to_dict() if _s.exists else None)(await db.collection('plans').document(plan_id).get())
     ts = now().isoformat()
     if not existing:
@@ -13423,6 +13429,8 @@ async def admin_activate_plan(plan_id: str, admin=Depends(require_super_admin)):
 @admin_api.post("/plans/{plan_id}/deactivate")
 async def admin_deactivate_plan(plan_id: str, admin=Depends(require_super_admin)):
     """Deactivate a plan."""
+    if plan_id in REMOVED_PLAN_IDS:
+        raise HTTPException(404, "Plan not found")
     existing = (lambda _s: _s.to_dict() if _s.exists else None)(await db.collection('plans').document(plan_id).get())
     ts = now().isoformat()
     if not existing:

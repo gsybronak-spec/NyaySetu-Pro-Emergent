@@ -30,7 +30,7 @@
 - **Recommended Questionnaire Answers:**
   - Violence / Sexual Content / Profanity / Controlled Substances / Gambling / Horror / Crude Humor: **No**
   - User-generated public feeds / Chat / Location sharing: **No**
-  - Digital Purchases (In-app purchases): **Yes** (credit packs ₹9–₹999)
+  - Digital Purchases (In-app purchases): **Yes** (one-time credit packs)
   - Contact Email: `nyaysetupro@gmail.com`
 
 ## 5. Target Audience & Content
@@ -57,7 +57,7 @@
 
 ## 8. Financial Features
 - **Play Console Financial Features Questionnaire:** **"My app doesn't provide any financial features"** (no banking, loans, crypto/NFT, P2P transfers, remittance, investments, insurance, or cash-out).
-- **CRITICAL BLOCKER (ON HOLD PER INSTRUCTION):** The Android build currently integrates `react-native-razorpay` (`com.razorpay:checkout:1.6.41`) to sell in-app digital template credits (`₹9`, `₹299`, `₹499`, `₹999`) without Google Play Billing. Before submitting Closed Testing/Production to Google Play Review, resolve Google Play Payments Policy compliance (either Google Play Billing or India User Choice / Alternative Billing enrollment).
+- **Billing Separation Implemented:** Android builds use Google Play Billing (`expo-iap`) exclusively (`nyaysetu_credits_9`, `nyaysetu_credits_299`, `nyaysetu_credits_499`) with `react-native-razorpay` excluded from Android autolinking, while Website retains Razorpay Checkout (`₹9`, `₹299`, `₹499`). Complete Play Console merchant setup and activate products before Closed Testing billing checks.
 
 ## 9. Health
 - **Recommended Answer:** **"My app doesn't have any health features."**
