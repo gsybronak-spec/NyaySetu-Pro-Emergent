@@ -20,7 +20,7 @@
       },
       "edgeToEdgeEnabled": true,
       "package": "com.emergent.nyaysetupro.l2myp0",
-      "versionCode": 11,
+      "versionCode": 13,
       "permissions": [
         "INTERNET",
         "VIBRATE"
