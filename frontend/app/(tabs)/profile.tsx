@@ -14,7 +14,7 @@ import { useResponsive } from "@/src/hooks/useResponsive";
 import { DesktopPage } from "@/src/components/DesktopPage";
 
 import { getCachedWallet, setCachedPlans, setCachedWallet } from "@/src/constants/plans";
-import { preloadRazorpayScript } from "@/src/utils/razorpay";
+import { preloadWebRazorpay } from "@/src/utils/razorpayCheckout";
 
 export default function Profile() {
   const { colors, isDark, setMode } = useTheme();
@@ -37,10 +37,12 @@ export default function Profile() {
         setCachedPlans(p);
       }
     }).catch(() => {});
-    try {
-      preloadRazorpayScript();
-    } catch {
-      // Fire-and-forget non-blocking
+    if (Platform.OS === "web") {
+      try {
+        preloadWebRazorpay();
+      } catch {
+        // Fire-and-forget non-blocking
+      }
     }
     return () => {
       active = false;

@@ -20,7 +20,7 @@
       },
       "edgeToEdgeEnabled": true,
       "package": "com.emergent.nyaysetupro.l2myp0",
-      "versionCode": 8,
+      "versionCode": 11,
       "permissions": [
         "INTERNET",
         "VIBRATE"
@@ -57,7 +57,8 @@
       ],
       "@react-native-community/datetimepicker",
       "@react-native-firebase/app",
-      "@react-native-firebase/auth"
+      "@react-native-firebase/auth",
+      "expo-iap"
     ],
     "experiments": {
       "typedRoutes": true

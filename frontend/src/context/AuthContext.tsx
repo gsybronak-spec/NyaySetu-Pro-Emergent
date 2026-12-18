@@ -7,6 +7,7 @@ import { firebaseSignOutClient } from "@/src/hooks/useFirebaseAuth";
 import { getFirebaseAuth } from "@/src/firebase/config";
 import { storage } from "@/src/utils/storage";
 import { catalogCache } from "@/src/services/catalogCache";
+import { reconcileAndroidPlayPurchases } from "@/src/services/playBilling";
 
 interface User {
   id: string;
@@ -309,8 +310,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       };
     } else {
+      const onNativeActive = () => {
+        if (Platform.OS === "android") {
+          void reconcileAndroidPlayPurchases().then(() => syncWallet(true)).catch(() => {});
+        } else {
+          onFocus();
+        }
+      };
+      if (Platform.OS === "android") {
+        void reconcileAndroidPlayPurchases().then(() => syncWallet(true)).catch(() => {});
+      }
       const sub = AppState.addEventListener("change", (state) => {
-        if (state === "active") onFocus();
+        if (state === "active") onNativeActive();
       });
       return () => {
         clearInterval(interval);

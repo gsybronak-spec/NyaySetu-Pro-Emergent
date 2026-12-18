@@ -1,24 +1,8 @@
 import React, { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  Pressable,
-  StyleProp,
-  StyleSheet,
-  Text,
-  TextStyle,
-  ViewStyle,
-} from "react-native";
-import { api } from "@/src/api/client";
-import {
-  loadRazorpayScript,
-  preloadRazorpayScript,
-  prepareRazorpayModal,
-  RAZORPAY_THEME_COLOR,
-  RAZORPAY_BACKDROP_COLOR,
-  RAZORPAY_LOGO_URL,
-} from "@/src/utils/razorpay";
+import { Platform, ActivityIndicator, Alert, Pressable, StyleProp, StyleSheet, Text, TextStyle, ViewStyle } from "react-native";
+import { preloadWebRazorpay, runWebRazorpayOrderCheckout } from "@/src/utils/razorpayCheckout";
+
+const RAZORPAY_BTN_COLOR = "#B8862D";
 
 export interface RazorpayCheckoutButtonProps {
   /** Amount in paise (e.g. 50000 for ₹500) or specify amountInRupees */
@@ -71,7 +55,9 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    preloadRazorpayScript();
+    if (Platform.OS === "web") {
+      preloadWebRazorpay();
+    }
   }, []);
 
   const calculateAmountPaise = (): number => {
@@ -80,8 +66,12 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
     return 50000;
   };
 
+  if (Platform.OS !== "web") {
+    return null;
+  }
+
   const handleCheckout = async () => {
-    if (loading || disabled) return;
+    if (loading || disabled || Platform.OS !== "web") return;
     setLoading(true);
 
     try {
@@ -90,120 +80,15 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
         throw new Error("Minimum payment amount is 100 paise (1 INR).");
       }
 
-      // STEP 1: Create order on backend concurrently with script load readiness check
-      const [order] = await Promise.all([
-        api.createOrder({
-          amount: amountPaise,
-          currency,
-          receipt,
-          plan_id: planId,
-          notes,
-        }),
-        Platform.OS === "web" ? loadRazorpayScript() : Promise.resolve(),
-      ]);
-
-      if (!order?.order_id) {
-        throw new Error("Could not initiate payment order with server.");
-      }
-
-      const keyId =
-        order.key_id ||
-        process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
-
-      if (!keyId) {
-        throw new Error(
-          "Razorpay Key ID is not configured. Please set EXPO_PUBLIC_RAZORPAY_KEY_ID or provide key_id in order response."
-        );
-      }
-
-      prepareRazorpayModal();
-
-      let paymentResult: {
-        razorpay_payment_id: string;
-        razorpay_order_id: string;
-        razorpay_signature: string;
-      };
-
-      // STEP 2: Open Razorpay modal
-      if (Platform.OS === "web") {
-        const Razorpay = (window as any).Razorpay;
-        if (!Razorpay) {
-          throw new Error("Razorpay checkout script failed to initialize");
-        }
-
-        paymentResult = await new Promise((resolve, reject) => {
-          const rz = new Razorpay({
-            key: keyId,
-            amount: order.amount || amountPaise,
-            currency: order.currency || currency,
-            order_id: order.order_id,
-            name: "NyaySetu Pro",
-            description,
-            image: RAZORPAY_LOGO_URL,
-            prefill: {
-              name: prefill?.name || "",
-              email: prefill?.email || "",
-              contact: prefill?.contact || "",
-            },
-            theme: {
-              color: RAZORPAY_THEME_COLOR,
-              backdrop_color: RAZORPAY_BACKDROP_COLOR,
-            },
-            modal: {
-              backdropclose: false,
-              escape: true,
-              handleback: true,
-              confirm_close: true,
-              animation: true,
-              ondismiss: () => {
-                onCancel?.();
-                reject(new Error("Payment cancelled by user"));
-              },
-            },
-            handler: (response: any) => resolve(response),
-          });
-
-          rz.on("payment.failed", (response: any) => {
-            const reason =
-              response?.error?.description ||
-              response?.error?.reason ||
-              "Payment transaction failed";
-            reject(new Error(reason));
-          });
-
-          rz.open();
-        });
-      } else {
-        const RazorpayCheckout = require("react-native-razorpay").default;
-        const nativePayment = await RazorpayCheckout.open({
-          key: keyId,
-          amount: order.amount || amountPaise,
-          currency: order.currency || currency,
-          order_id: order.order_id,
-          name: "NyaySetu Pro",
-          description,
-          image: RAZORPAY_LOGO_URL,
-          prefill: {
-            name: prefill?.name || "",
-            email: prefill?.email || "",
-            contact: prefill?.contact || "",
-          },
-          theme: { color: RAZORPAY_THEME_COLOR },
-        });
-
-        paymentResult = {
-          razorpay_payment_id: nativePayment.razorpay_payment_id,
-          razorpay_order_id: nativePayment.razorpay_order_id,
-          razorpay_signature: nativePayment.razorpay_signature,
-        };
-      }
-
-      // STEP 3: Verify signature on backend (POST /api/verify-payment)
-      const verifyRes = await api.verifyPayment({
-        razorpay_order_id: paymentResult.razorpay_order_id,
-        razorpay_payment_id: paymentResult.razorpay_payment_id,
-        razorpay_signature: paymentResult.razorpay_signature,
-        plan_id: planId,
+      const { paymentResult, verified: verifyRes } = await runWebRazorpayOrderCheckout({
+        amountPaise,
+        currency,
+        receipt,
+        planId,
+        notes,
+        description,
+        prefill,
+        onCancel,
       });
 
       if (verifyRes?.success) {
@@ -253,7 +138,7 @@ export const RazorpayCheckoutButton: React.FC<RazorpayCheckoutButtonProps> = ({
 
 const styles = StyleSheet.create({
   button: {
-    backgroundColor: RAZORPAY_THEME_COLOR,
+    backgroundColor: RAZORPAY_BTN_COLOR,
     paddingVertical: 12,
     paddingHorizontal: 24,
     borderRadius: 8,

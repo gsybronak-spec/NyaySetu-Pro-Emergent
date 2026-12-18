@@ -161,10 +161,10 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
               ],
             },
             {
-              title: "5.4 Razorpay and Payment Processing",
+              title: "5.4 Payment Processing (Google Play Billing & Razorpay)",
               paragraphs: [
-                "Online INR payments for credit packs are processed through Razorpay (Checkout JS on web and Razorpay SDK on mobile). When paying via UPI, credit/debit card, or netbanking, your sensitive payment card, banking, or UPI credentials are entered directly into Razorpay's secure checkout and processed under Razorpay's policies.",
-                "NyaySetu Pro NEVER collects, inspects, or stores your card numbers, CVV, bank login credentials, or UPI PINs. We receive and store only payment confirmation identifiers (Razorpay Order ID and Payment ID), plan ID, INR amount, credits granted, and verification status.",
+                "On the Android app, digital credit pack purchases are processed through Google Play Billing under Google Play's payment and security policies. On the web platform, online INR payments for credit packs are processed through Razorpay Checkout JS, where sensitive card, banking, or UPI credentials are entered directly into Razorpay's checkout.",
+                "NyaySetu Pro NEVER collects, inspects, or stores your card numbers, CVV, bank login credentials, or UPI PINs. For accounting, wallet reconciliation, and support, we receive and store only payment confirmation identifiers (such as Google Play Order ID and a salted/hashed purchase reference, or Razorpay Order ID and Payment ID), plan ID, amount, credits granted, and verification status.",
               ],
             },
             {
@@ -411,9 +411,9 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
               ],
             },
             {
-              title: "૫.૪ Razorpay અને પેમેન્ટ પ્રોસેસિંગ",
+              title: "૫.૪ પેમેન્ટ પ્રોસેસિંગ (Google Play Billing અને Razorpay)",
               paragraphs: [
-                "ક્રેડિટ પેકની ઓનલાઇન ચૂકવણી Razorpay દ્વારા થાય છે. કાર્ડ નંબર, CVV, નેટબેન્કિંગ કે UPI PIN જેવી સંવેદનશીલ વિગતો સીધી Razorpay પર જ દાખલ થાય છે અને NyaySetu Pro ક્યારેય આવી કાર્ડ, બેંક કે UPI credentials એકત્રિત કે સંગ્રહિત કરતું નથી. અમારા ડેટાબેઝમાં માત્ર Razorpay Order ID, Payment ID, પ્લાન અને રકમની નોંધ રહે છે.",
+                "Android એપમાં ડિજિટલ ક્રેડિટ પેકની ખરીદી Google Play Billing દ્વારા થાય છે, જ્યારે વેબસાઇટ પર ઓનલાઇન INR ચૂકવણી Razorpay Checkout દ્વારા થાય છે. કાર્ડ નંબર, CVV, નેટબેન્કિંગ કે UPI PIN જેવી સંવેદનશીલ વિગતો સીધી Google Play કે Razorpay પર જ દાખલ થાય છે અને NyaySetu Pro ક્યારેય આવી કાર્ડ, બેંક કે UPI credentials એકત્રિત કે સંગ્રહિત કરતું નથી. અમારા ડેટાબેઝમાં માત્ર Order ID / Payment ID, પ્લાન, ક્રેડિટ્સ અને વેરિફિકેશન સ્ટેટસની નોંધ રહે છે.",
               ],
             },
             {

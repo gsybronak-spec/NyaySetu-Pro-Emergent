@@ -53,6 +53,7 @@ const { runResendOtpTests } = require("./test_resend_otp.test.ts");
 const { runFeedbackFrontendTests } = require("./test_feedback.test.ts");
 const { runCaseDetailAppsAndDraftsTests } = require("./test_case_detail_apps_drafts.test.ts");
 const { runDropdownClearTests } = require("./test_dropdown_clear.test.ts");
+const { runGooglePlayBillingTests } = require("./test_google_play_billing.test.ts");
 (async () => {
   await runDraftBulkDeleteTests();
   await runFinalUIFixesTests();
@@ -68,6 +69,7 @@ const { runDropdownClearTests } = require("./test_dropdown_clear.test.ts");
   runFeedbackFrontendTests();
   runCaseDetailAppsAndDraftsTests();
   runDropdownClearTests();
+  await runGooglePlayBillingTests();
   require("./verify_browser_behavior.js");
 })().catch((err) => {
   console.error("Test runner failed:", err);

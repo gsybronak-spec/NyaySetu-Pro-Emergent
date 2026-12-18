@@ -588,6 +588,20 @@ export const api = {
     invalidateApiCache("/profile/me");
     return res;
   },
+  googlePlayConfig: () => request("/payments/google-play/config"),
+  googlePlayVerify: async (data: {
+    product_id: string;
+    purchase_token: string;
+    package_name?: string;
+    order_id?: string | null;
+    plan_id?: string;
+  }) => {
+    const res = await request("/payments/google-play/verify", "POST", data);
+    invalidateApiCache("/wallet");
+    invalidateApiCache("/profile/me");
+    invalidateApiCache("/transactions");
+    return res;
+  },
   transactions: () => request("/transactions"),
   referral: () => request("/referral/me"),
   saveDraft: async (data: any) => {

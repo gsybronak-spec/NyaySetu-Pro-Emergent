@@ -14,111 +14,21 @@ import { DesktopPage } from "@/src/components/DesktopPage";
 import { safeBack } from "@/src/utils/navigation";
 import { useAuth } from "@/src/context/AuthContext";
 import { getCachedPlans, setCachedPlans, getCachedWallet, setCachedWallet } from "@/src/constants/plans";
+import { resolveAndroidPlanDisplay } from "@/src/constants/playProducts";
+import { usePlayBilling } from "@/src/services/playBilling";
 import {
-  loadRazorpayScript,
-  preloadRazorpayScript,
-  prepareRazorpayModal,
-  RAZORPAY_THEME_COLOR,
-  RAZORPAY_BACKDROP_COLOR,
-  RAZORPAY_LOGO_URL,
-} from "@/src/utils/razorpay";
-
-// Production payment path — enable only when Razorpay keys are configured on
-// the backend (RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET) and this flag is set in
-// the Vercel/Expo environment. Until then the dev mock purchase is used.
-const RAZORPAY_ENABLED = process.env.EXPO_PUBLIC_RAZORPAY_ENABLED === "1";
-
-async function buyWithRazorpay(planId: string, user?: any): Promise<{ balance: number; total_used: number }> {
-  // Parallelize server order creation and client script readiness check
-  const [order] = await Promise.all([
-    api.razorpayCreateOrder(planId),
-    Platform.OS === 'web' ? loadRazorpayScript() : Promise.resolve(),
-  ]);
-
-  // Ensure viewport is stabilized and virtual keyboard is dismissed
-  prepareRazorpayModal();
-
-  let paymentId = "";
-  let signature = "";
-
-  if (Platform.OS === 'web') {
-    const payment = await new Promise<any>((resolve, reject) => {
-      const Razorpay = (window as any).Razorpay;
-      if (!Razorpay) {
-        reject(new Error("Payment gateway unavailable"));
-        return;
-      }
-      const rz = new Razorpay({
-        key: order.key_id || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID,
-        amount: order.amount_paise,
-        currency: order.currency || "INR",
-        order_id: order.order_id,
-        name: "NyaySetu Pro",
-        description: order.plan?.name || "Legal Draft Credits",
-        image: RAZORPAY_LOGO_URL,
-        prefill: {
-          name: user?.name_en || user?.name_gu || "",
-          email: user?.email || "",
-          contact: user?.mobile || "",
-        },
-        theme: {
-          color: RAZORPAY_THEME_COLOR,
-          backdrop_color: RAZORPAY_BACKDROP_COLOR,
-        },
-        modal: {
-          backdropclose: false,
-          escape: true,
-          handleback: true,
-          confirm_close: true,
-          animation: true,
-          ondismiss: () => reject(new Error("Payment cancelled")),
-        },
-        handler: (response: any) => resolve(response),
-      });
-      rz.on("payment.failed", (response: any) => {
-        const reason = response?.error?.description || response?.error?.reason || "Payment failed";
-        reject(new Error(reason));
-      });
-      rz.open();
-    });
-    paymentId = payment.razorpay_payment_id;
-    signature = payment.razorpay_signature;
-  } else {
-    const RazorpayCheckout = require('react-native-razorpay').default;
-    const payment = await RazorpayCheckout.open({
-      key: order.key_id || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID,
-      amount: order.amount_paise,
-      currency: order.currency || "INR",
-      name: "NyaySetu Pro",
-      description: order.plan?.name || "Legal Draft Credits",
-      image: RAZORPAY_LOGO_URL,
-      order_id: order.order_id,
-      prefill: {
-        name: user?.name_en || user?.name_gu || "",
-        email: user?.email || "",
-        contact: user?.mobile || "",
-      },
-      theme: { color: RAZORPAY_THEME_COLOR },
-    });
-    paymentId = payment.razorpay_payment_id;
-    signature = payment.razorpay_signature;
-  }
-
-  const verified = await api.razorpayVerify({
-    plan_id: planId,
-    order_id: order.order_id,
-    payment_id: paymentId,
-    signature: signature,
-  });
-  return { balance: verified.balance, total_used: 0 };
-}
+  buyPlanWithWebRazorpay,
+  isWebRazorpayEnabled,
+  preloadWebRazorpay,
+} from "@/src/utils/razorpayCheckout";
 
 export default function Subscription() {
   const { colors, isDark } = useTheme();
-  const { t, ui } = useAppLanguage();
+  const { appLang, t, ui } = useAppLanguage();
   const { isDesktop } = useResponsive();
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
+  const { user, refresh: refreshAuth } = useAuth();
+  const isAndroid = Platform.OS === "android";
 
   // Instant render from cache — 0ms blank delay
   const [plans, setPlans] = useState<any[]>(() => getCachedPlans());
@@ -127,10 +37,20 @@ export default function Subscription() {
     total_used: user?.total_credits_used ?? 0,
   });
   const [buying, setBuying] = useState<string | null>(null);
+  const playBilling = usePlayBilling(isAndroid);
 
-  // Proactively prefetch Razorpay Checkout script in background
+  // Sync wallet display when Play purchase recovery completes in background
   useEffect(() => {
-    preloadRazorpayScript();
+    if (isAndroid && typeof playBilling.lastVerifiedBalance === "number") {
+      setWallet((prev) => ({ ...prev, balance: playBilling.lastVerifiedBalance! }));
+    }
+  }, [isAndroid, playBilling.lastVerifiedBalance]);
+
+  // Proactively prefetch Razorpay Checkout script only on web
+  useEffect(() => {
+    if (Platform.OS === "web") {
+      preloadWebRazorpay();
+    }
   }, []);
 
   const isUnlimited = Boolean(user?.unlimited_access || user?.is_owner || user?.is_partner || (wallet as any)?.unlimited || (wallet as any)?.unlimited_access);
@@ -161,10 +81,51 @@ export default function Subscription() {
   }, [user?.wallet_balance]));
 
   const buy = async (id: string) => {
+    if (buying !== null || playBilling.buyingPlanId !== null) return;
     setBuying(id);
     try {
-      const res = RAZORPAY_ENABLED ? await buyWithRazorpay(id, user) : await api.purchase(id);
+      if (isAndroid) {
+        const outcome = await playBilling.purchasePlan(id, user?.id || "");
+        if (outcome.cancelled) return;
+        if (outcome.pending) {
+          Alert.alert(
+            ui("Payment Pending", "ચુકવણી બાકી છે"),
+            ui(
+              "Your Google Play payment is pending confirmation. Credits will be added automatically once payment succeeds.",
+              "તમારું Google Play પેમેન્ટ કન્ફર્મ થવાની પ્રક્રિયામાં છે. ચુકવણી પૂર્ણ થતાં ક્રેડિટ્સ આપોઆપ ઉમેરાશે."
+            )
+          );
+          return;
+        }
+        const nextBalance =
+          typeof outcome.balance === "number" ? outcome.balance : wallet.balance;
+        setWallet({ balance: nextBalance, total_used: wallet.total_used });
+        setCachedWallet({ balance: nextBalance, total_used: wallet.total_used });
+        void refreshAuth().catch(() => {});
+        Alert.alert(
+          ui("Payment Successful", "ચુકવણી સફળ"),
+          ui(
+            `Credits added to your wallet. New balance: ${nextBalance} templates.`,
+            `તમારા વૉલેટમાં ક્રેડિટ્સ ઉમેરાઈ ગઈ છે. નવું બેલેન્સ: ${nextBalance} અરજીઓ.`
+          )
+        );
+        return;
+      }
+
+      if (Platform.OS !== "web") {
+        throw new Error(
+          ui(
+            "In-app purchases on this device require Android Google Play or the NyaySetu Pro website.",
+            "આ ડિવાઇસ પર ખરીદી માટે Android Google Play અથવા વેબસાઇટનો ઉપયોગ કરો."
+          )
+        );
+      }
+
+      const res = isWebRazorpayEnabled()
+        ? await buyPlanWithWebRazorpay(id, user)
+        : await api.purchase(id);
       setWallet({ balance: res.balance, total_used: wallet.total_used });
+      setCachedWallet({ balance: res.balance, total_used: wallet.total_used });
       const okMsg = ui(
         `Credits added to your wallet. New balance: ${res.balance} templates.`,
         `તમારા વૉલેટમાં ક્રેડિટ્સ ઉમેરાઈ ગઈ છે. નવું બેલેન્સ: ${res.balance} અરજીઓ.`
@@ -189,6 +150,21 @@ export default function Subscription() {
   const renderPlanCard = (p: any, wide: boolean) => {
     const isSingle = p.id === "single";
     const isPopular = p.popular;
+    const playDisp = isAndroid
+      ? resolveAndroidPlanDisplay(
+          p,
+          playBilling.storeProducts,
+          playBilling.loadingProducts,
+          playBilling.storeError,
+          appLang
+        )
+      : null;
+    const disabled = isAndroid
+      ? !playDisp?.enabled || buying !== null || playBilling.buyingPlanId !== null
+      : buying === p.id;
+    const isProcessing = buying === p.id || playBilling.buyingPlanId === p.id;
+    const priceText = isAndroid ? (playDisp?.priceLabel || ui("Unavailable", "ઉપલબ્ધ નથી")) : `₹${p.price}`;
+
     return (
       <View
         key={p.id}
@@ -198,6 +174,7 @@ export default function Subscription() {
             backgroundColor: colors.surfaceSecondary,
             borderColor: isPopular ? colors.brandPrimary : colors.border,
             borderWidth: isPopular ? 2 : 1,
+            opacity: isAndroid && !playDisp?.enabled ? 0.78 : 1,
           },
         ]}
       >
@@ -216,15 +193,20 @@ export default function Subscription() {
             </Text>
           </View>
           <View style={{ alignItems: "flex-end" }}>
-            <Text style={{ color: colors.brandPrimary, fontSize: 26, fontWeight: "800", fontFamily: "serif" }}>
-              ₹{p.price}
+            <Text style={{ color: colors.brandPrimary, fontSize: isAndroid && !playDisp?.enabled ? 14 : 26, fontWeight: "800", fontFamily: "serif" }}>
+              {priceText}
             </Text>
-            {!isSingle && (
+            {!isAndroid && !isSingle && (
               <Text style={{ color: colors.muted, fontSize: 11 }}>{ui(`≈ ₹${p.per_template}/template`, `≈ ₹${p.per_template}/અરજી`)}</Text>
             )}
           </View>
         </View>
-        {!isSingle && (
+        {isAndroid && playDisp?.statusText ? (
+          <Text style={{ color: colors.muted, fontSize: 12, marginBottom: Spacing.sm }}>
+            {playDisp.statusText}
+          </Text>
+        ) : null}
+        {!isAndroid && !isSingle && (
           <View style={[styles.savingRow, { backgroundColor: colors.brandTertiary }]}>
             <Ionicons name="trending-down" size={14} color={colors.onBrandTertiary} />
             <Text style={{ color: colors.onBrandTertiary, fontSize: 12, fontWeight: "700", marginLeft: 4 }}>
@@ -235,11 +217,17 @@ export default function Subscription() {
         <Pressable
           testID={`buy-${p.id}`}
           onPress={() => buy(p.id)}
-          disabled={buying === p.id}
-          style={[styles.buyBtn, { backgroundColor: colors.brand, opacity: buying === p.id ? 0.6 : 1 }]}
+          disabled={disabled}
+          style={[styles.buyBtn, { backgroundColor: colors.brand, opacity: disabled ? 0.5 : 1 }]}
         >
           <Text style={{ color: "#FFF", fontWeight: "700", fontSize: 14 }}>
-            {buying === p.id ? ui("Processing...", "પ્રક્રિયા ચાલુ છે...") : isSingle ? ui("Buy 1 Template", "૧ અરજી ખરીદો") : ui("Purchase", "ખરીદો")}
+            {isProcessing
+              ? ui("Processing...", "પ્રક્રિયા ચાલુ છે...")
+              : isAndroid && !playDisp?.enabled
+                ? ui("Unavailable on Android", "Android પર ઉપલબ્ધ નથી")
+                : isSingle
+                  ? ui("Buy 1 Template", "૧ અરજી ખરીદો")
+                  : ui("Purchase", "ખરીદો")}
           </Text>
         </Pressable>
       </View>
@@ -303,7 +291,15 @@ export default function Subscription() {
           <View style={{ flex: 1, marginLeft: Spacing.sm }}>
             <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 13 }}>{ui("Secure Payment", "સુરક્ષિત ચુકવણી")}</Text>
             <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>
-              {ui("Payments powered by Razorpay. Credits added after successful verification.", "Razorpay દ્વારા સુરક્ષિત ચુકવણી. ચકાસણી બાદ તરત જ ક્રેડિટ ઉમેરાય છે.")}
+              {isAndroid
+                ? ui(
+                    "Payments powered by Google Play Billing. Credits added after server verification.",
+                    "Google Play Billing દ્વારા સુરક્ષિત ચુકવણી. સર્વર ચકાસણી બાદ ક્રેડિટ ઉમેરાય છે."
+                  )
+                : ui(
+                    "Payments powered by Razorpay. Credits added after successful verification.",
+                    "Razorpay દ્વારા સુરક્ષિત ચુકવણી. ચકાસણી બાદ તરત જ ક્રેડિટ ઉમેરાય છે."
+                  )}
             </Text>
           </View>
           <Pressable testID="txn-link" onPress={() => router.push("/transactions" as any)}>
@@ -356,11 +352,32 @@ export default function Subscription() {
             </View>
             <View style={styles.heroDivider} />
             <View style={styles.heroStat}>
-              <Text style={styles.heroStatVal}>₹9</Text>
-              <Text style={styles.heroStatLbl}>{ui("Per Template", "પ્રતિ અરજી")}</Text>
+              <Text style={styles.heroStatVal}>{isAndroid ? "1 Credit" : "₹9"}</Text>
+              <Text style={styles.heroStatLbl}>{isAndroid ? ui("Per Template", "પ્રતિ અરજી") : ui("Per Template", "પ્રતિ અરજી")}</Text>
             </View>
           </View>
         </LinearGradient>
+
+        {isAndroid && playBilling.pendingMessage ? (
+          <View style={[styles.info, { backgroundColor: colors.surfaceSecondary, borderColor: colors.brandPrimary, marginTop: 0 }]}>
+            <Ionicons name="time-outline" size={20} color={colors.brandPrimary} />
+            <Text style={{ flex: 1, marginLeft: Spacing.sm, color: colors.onSurface, fontSize: 12 }}>
+              {playBilling.pendingMessage}
+            </Text>
+          </View>
+        ) : null}
+
+        {isAndroid && playBilling.storeError ? (
+          <View style={[styles.info, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, marginTop: 0 }]}>
+            <Ionicons name="information-circle-outline" size={20} color={colors.brandPrimary} />
+            <Text style={{ flex: 1, marginLeft: Spacing.sm, color: colors.muted, fontSize: 12 }}>
+              {playBilling.storeError}
+            </Text>
+            <Pressable onPress={() => void playBilling.reloadProducts()} style={{ marginLeft: Spacing.sm }}>
+              <Text style={{ color: colors.brandPrimary, fontWeight: "700", fontSize: 12 }}>{ui("Retry", "ફરી પ્રયાસ કરો")}</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         <Text style={[styles.sectionTitle, { color: colors.onSurface }]}>{ui("Choose your plan", "તમારો પ્લાન પસંદ કરો")}</Text>
         <Text style={[styles.sectionSub, { color: colors.muted }]}>
@@ -376,7 +393,15 @@ export default function Subscription() {
           <View style={{ flex: 1, marginLeft: Spacing.sm }}>
             <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 13 }}>{ui("Secure Payment", "સુરક્ષિત ચુકવણી")}</Text>
             <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
-              {ui("Payments powered by Razorpay. Credits added after successful verification.", "Razorpay દ્વારા સુરક્ષિત ચુકવણી. ચકાસણી બાદ તરત જ ક્રેડિટ ઉમેરાય છે.")}
+              {isAndroid
+                ? ui(
+                    "Payments powered by Google Play Billing. Credits added after server verification.",
+                    "Google Play Billing દ્વારા સુરક્ષિત ચુકવણી. સર્વર ચકાસણી બાદ ક્રેડિટ ઉમેરાય છે."
+                  )
+                : ui(
+                    "Payments powered by Razorpay. Credits added after successful verification.",
+                    "Razorpay દ્વારા સુરક્ષિત ચુકવણી. ચકાસણી બાદ તરત જ ક્રેડિટ ઉમેરાય છે."
+                  )}
             </Text>
           </View>
         </View>

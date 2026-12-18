@@ -365,6 +365,32 @@ RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
 RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip()
 RAZORPAY_API_BASE = os.environ.get("RAZORPAY_API_BASE", "https://api.razorpay.com").strip()
 
+# Google Play Billing — server-side verification & voided-purchase reconciliation for Android.
+# Credentials are loaded strictly from environment; fails safe (503) when unconfigured.
+GOOGLE_PLAY_PACKAGE_NAME = os.environ.get("GOOGLE_PLAY_PACKAGE_NAME", "com.emergent.nyaysetupro.l2myp0").strip()
+GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = os.environ.get("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", "").strip()
+GOOGLE_PLAY_CLIENT_EMAIL = os.environ.get("GOOGLE_PLAY_CLIENT_EMAIL", "").strip()
+GOOGLE_PLAY_PRIVATE_KEY = os.environ.get("GOOGLE_PLAY_PRIVATE_KEY", "").strip()
+GOOGLE_PLAY_TOKEN_URL = os.environ.get("GOOGLE_PLAY_TOKEN_URL", "https://oauth2.googleapis.com/token").strip()
+GOOGLE_PLAY_ANDROIDPUBLISHER_BASE = os.environ.get(
+    "GOOGLE_PLAY_ANDROIDPUBLISHER_BASE", "https://androidpublisher.googleapis.com"
+).strip()
+GOOGLE_PLAY_WEBHOOK_SECRET = os.environ.get("GOOGLE_PLAY_WEBHOOK_SECRET", "").strip()
+GOOGLE_PLAY_ENABLE_SINGLE_PACK = os.environ.get("GOOGLE_PLAY_ENABLE_SINGLE_PACK", "").strip().lower() in ("1", "true", "yes")
+GOOGLE_PLAY_PRODUCT_MAP = {
+    "nyaysetu_credits_9": {
+        "plan_id": "single",
+        "enabled_android_default": False,
+        "unavailable_reason": "₹9 pack is currently unavailable on Android until Google Play pricing is confirmed.",
+    },
+    "nyaysetu_credits_299": {"plan_id": "plan_299", "enabled_android_default": True},
+    "nyaysetu_credits_499": {"plan_id": "plan_499", "enabled_android_default": True},
+    "nyaysetu_credits_999": {"plan_id": "plan_999", "enabled_android_default": True},
+}
+GOOGLE_PLAY_PLAN_TO_SKU = {v["plan_id"]: k for k, v in GOOGLE_PLAY_PRODUCT_MAP.items()}
+_google_play_access_token: Optional[str] = None
+_google_play_token_expires_at: float = 0.0
+
 # Google OAuth — native Authorization Code flow (replaces the legacy Emergent
 # session exchange). The frontend opens Google's consent URL directly and sends
 # the returned `code` to POST /api/auth/google, which exchanges it server-side.
@@ -704,6 +730,13 @@ class VerifyPaymentReq(BaseModel):
     razorpay_signature: Optional[str] = Field(None, max_length=256)
     plan_id: Optional[str] = Field(None, max_length=50)
 
+class GooglePlayVerifyReq(BaseModel):
+    product_id: str = Field(..., min_length=1, max_length=120)
+    purchase_token: str = Field(..., min_length=8, max_length=2048)
+    package_name: Optional[str] = Field(None, max_length=120)
+    order_id: Optional[str] = Field(None, max_length=120)
+    plan_id: Optional[str] = Field(None, max_length=50)
+
 class DraftSave(BaseModel):
     template_id: str = Field(..., max_length=50)
     template_version: Optional[int] = None
@@ -960,6 +993,7 @@ async def gen_referral_code() -> str:
 _KEYED_LOCKS_GUARD = threading.Lock()
 _USER_BONUS_LOCKS: dict[str, asyncio.Lock] = {}
 _IDENTITY_SIGNUP_LOCKS: dict[str, asyncio.Lock] = {}
+_GOOGLE_PLAY_LOCKS: dict[str, asyncio.Lock] = {}
 
 
 def _get_keyed_lock(store: dict[str, asyncio.Lock], key: str) -> asyncio.Lock:
@@ -9635,6 +9669,647 @@ async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(
     return {"success": True, "handled": True}
 
 
+# ============================================================
+# GOOGLE PLAY BILLING (Android production digital credit packs)
+# ============================================================
+
+
+def _google_play_credentials() -> Optional[tuple[str, str]]:
+    """Extract (client_email, private_key) from env JSON or individual fields; never invented."""
+    raw = (GOOGLE_PLAY_SERVICE_ACCOUNT_JSON or "").strip()
+    if raw:
+        parsed = None
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            try:
+                parsed = json.loads(base64.b64decode(raw).decode("utf-8"))
+            except Exception:
+                parsed = None
+        if isinstance(parsed, dict):
+            email = str(parsed.get("client_email") or "").strip()
+            pkey = str(parsed.get("private_key") or "").replace("\\n", "\n").strip()
+            if email and pkey:
+                return email, pkey
+    email = (GOOGLE_PLAY_CLIENT_EMAIL or "").strip()
+    pkey = (GOOGLE_PLAY_PRIVATE_KEY or "").replace("\\n", "\n").strip()
+    if email and pkey:
+        return email, pkey
+    return None
+
+
+def _google_play_enabled() -> bool:
+    return _google_play_credentials() is not None
+
+
+def _google_play_token_hash(purchase_token: str) -> str:
+    return hashlib.sha256(purchase_token.encode("utf-8")).hexdigest()
+
+
+def _google_play_txn_id(token_hash: str) -> str:
+    return f"gp_{token_hash[:32]}"
+
+
+def _google_play_matches_owner(play_data: dict, user_id: str) -> bool:
+    ext_id = str(play_data.get("obfuscatedExternalAccountId") or "").strip()
+    if not ext_id:
+        return True
+    hashed_uid = hashlib.sha256(user_id.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(ext_id, user_id) or hmac.compare_digest(ext_id, hashed_uid)
+
+
+async def _google_play_get_access_token() -> str:
+    """Exchange service-account JWT assertion for an AndroidPublisher OAuth2 token."""
+    global _google_play_access_token, _google_play_token_expires_at
+    now_ts = time.time()
+    if _google_play_access_token and now_ts < (_google_play_token_expires_at - 60):
+        return _google_play_access_token
+
+    creds = _google_play_credentials()
+    if not creds:
+        raise HTTPException(
+            503,
+            "Google Play billing verification is not configured on the server.",
+        )
+    client_email, private_key = creds
+    assertion_claims = {
+        "iss": client_email,
+        "scope": "https://www.googleapis.com/auth/androidpublisher",
+        "aud": GOOGLE_PLAY_TOKEN_URL,
+        "iat": int(now_ts),
+        "exp": int(now_ts) + 3600,
+    }
+    try:
+        assertion = jwt.encode(assertion_claims, private_key, algorithm="RS256")
+    except Exception as exc:
+        logger.error(f"[GOOGLE_PLAY] Failed to sign service-account JWT: {type(exc).__name__}")
+        raise HTTPException(503, "Google Play billing credentials are invalid.")
+
+    async with httpx.AsyncClient(timeout=15) as http:
+        r = await http.post(
+            GOOGLE_PLAY_TOKEN_URL,
+            data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                "assertion": assertion,
+            },
+        )
+    if r.status_code != 200:
+        logger.error(f"[GOOGLE_PLAY] OAuth token exchange failed with status={r.status_code}")
+        raise HTTPException(502, "Google Play verification service authentication failed.")
+    data = r.json()
+    access_token = str(data.get("access_token") or "").strip()
+    if not access_token:
+        raise HTTPException(502, "Google Play verification returned an empty access token.")
+    expires_in = max(120, int(data.get("expires_in") or 3600))
+    _google_play_access_token = access_token
+    _google_play_token_expires_at = now_ts + expires_in
+    return access_token
+
+
+async def _google_play_get_product_purchase(package_name: str, product_id: str, purchase_token: str) -> dict:
+    """Fetch authoritative purchase state from Google Play Developer API."""
+    from urllib.parse import quote as _url_quote
+
+    access_token = await _google_play_get_access_token()
+    url = (
+        f"{GOOGLE_PLAY_ANDROIDPUBLISHER_BASE.rstrip('/')}/androidpublisher/v3/applications/"
+        f"{_url_quote(package_name, safe='')}/purchases/products/"
+        f"{_url_quote(product_id, safe='')}/tokens/{_url_quote(purchase_token, safe='')}"
+    )
+    async with httpx.AsyncClient(timeout=15) as http:
+        r = await http.get(url, headers={"Authorization": f"Bearer {access_token}"})
+    if r.status_code == 200:
+        return r.json()
+    if r.status_code in (401, 403):
+        logger.error(f"[GOOGLE_PLAY] purchases.products.get auth error status={r.status_code}")
+        raise HTTPException(502, "Google Play verification service authorization failed.")
+    if r.status_code in (400, 404, 410):
+        raise HTTPException(400, "Invalid or unrecognized Google Play purchase token.")
+    logger.error(f"[GOOGLE_PLAY] purchases.products.get upstream status={r.status_code}")
+    raise HTTPException(502, "Unable to verify purchase with Google Play right now.")
+
+
+async def _google_play_consume_product_purchase(package_name: str, product_id: str, purchase_token: str) -> bool:
+    """Consume a verified consumable Google Play purchase so the user can buy again."""
+    from urllib.parse import quote as _url_quote
+
+    access_token = await _google_play_get_access_token()
+    url = (
+        f"{GOOGLE_PLAY_ANDROIDPUBLISHER_BASE.rstrip('/')}/androidpublisher/v3/applications/"
+        f"{_url_quote(package_name, safe='')}/purchases/products/"
+        f"{_url_quote(product_id, safe='')}/tokens/{_url_quote(purchase_token, safe='')}:consume"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=15) as http:
+            r = await http.post(url, headers={"Authorization": f"Bearer {access_token}"})
+        if r.status_code in (200, 204):
+            return True
+        logger.warning(f"[GOOGLE_PLAY] consume returned status={r.status_code} product={product_id}")
+        return False
+    except Exception as exc:
+        logger.warning(f"[GOOGLE_PLAY] consume exception product={product_id}: {type(exc).__name__}")
+        return False
+
+
+async def _google_play_list_voided_purchases(package_name: str, start_time_ms: Optional[int] = None) -> list[dict]:
+    """List voided/refunded purchases from Google Play Developer API."""
+    from urllib.parse import quote as _url_quote
+
+    access_token = await _google_play_get_access_token()
+    url = (
+        f"{GOOGLE_PLAY_ANDROIDPUBLISHER_BASE.rstrip('/')}/androidpublisher/v3/applications/"
+        f"{_url_quote(package_name, safe='')}/purchases/voidedpurchases"
+    )
+    params = {}
+    if start_time_ms is not None:
+        params["startTime"] = str(int(start_time_ms))
+    async with httpx.AsyncClient(timeout=20) as http:
+        r = await http.get(url, headers={"Authorization": f"Bearer {access_token}"}, params=params)
+    if r.status_code != 200:
+        logger.error(f"[GOOGLE_PLAY] voidedpurchases failed status={r.status_code}")
+        raise HTTPException(502, "Failed to query Google Play voided purchases.")
+    data = r.json()
+    return list(data.get("voidedPurchases") or [])
+
+
+async def _resolve_wallet_ref(user_id: str):
+    existing_wallet_ref = None
+    async for _w in db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", user_id)).limit(1).stream():
+        existing_wallet_ref = _w.reference if hasattr(_w, "reference") else db.collection("wallets").document(_w.id)
+        break
+    return existing_wallet_ref or db.collection("wallets").document(user_id)
+
+
+async def _atomic_google_play_grant(user_id: str, txn_doc_id: str, txn_doc: dict, credits_to_add: int) -> dict:
+    """Atomically grant credits and record Google Play transaction exactly once."""
+    wallet_ref = await _resolve_wallet_ref(user_id)
+    txn_ref = db.collection("transactions").document(txn_doc_id)
+    ts = txn_doc.get("created_at") or now().isoformat()
+
+    def _evaluate(txn_snap, wallet_snap):
+        if txn_snap.exists:
+            existing = txn_snap.to_dict() or {}
+            if existing.get("user_id") != user_id:
+                raise HTTPException(409, "Purchase token has already been claimed by another account.")
+            if str(existing.get("status") or "").lower() in ("refunded", "revoked", "voided"):
+                raise HTTPException(409, "This purchase has been refunded or revoked.")
+            w_data = wallet_snap.to_dict() if wallet_snap.exists else None
+            return None, None, {
+                "already_processed": True,
+                "balance": int((w_data or {}).get("balance") or 0),
+                "existing": existing,
+            }
+        w_data = wallet_snap.to_dict() if wallet_snap.exists else None
+        before_bal = int((w_data or {}).get("balance") or 0)
+        after_bal = before_bal + credits_to_add
+        wallet_payload = {
+            "id": (w_data or {}).get("id") or wallet_ref.id,
+            "user_id": user_id,
+            "balance": after_bal,
+            "total_used": int((w_data or {}).get("total_used") or 0),
+            "updated_at": ts,
+        }
+        full_txn = dict(txn_doc, balance_before=before_bal, balance_after=after_bal)
+        return wallet_payload, full_txn, {
+            "already_processed": False,
+            "balance": after_bal,
+            "existing": full_txn,
+        }
+
+    tx_factory = getattr(db, "transaction", None)
+    if callable(tx_factory):
+        try:
+            @firestore.async_transactional
+            async def _txn_exec(tx):
+                t_snap = await txn_ref.get(transaction=tx)
+                w_snap = await wallet_ref.get(transaction=tx)
+                w_payload, full_txn, res = _evaluate(t_snap, w_snap)
+                if w_payload is not None:
+                    tx.set(wallet_ref, w_payload, merge=True)
+                if full_txn is not None:
+                    tx.create(txn_ref, full_txn)
+                return res
+
+            result = await _txn_exec(tx_factory())
+            if not result["already_processed"]:
+                u_snap = await db.collection("users").document(user_id).get()
+                if u_snap.exists:
+                    await db.collection("users").document(user_id).set(
+                        {"wallet_balance": result["balance"], "updated_at": ts}, merge=True
+                    )
+            return result
+        except HTTPException:
+            raise
+        except (TypeError, AttributeError):
+            pass
+
+    async with _get_keyed_lock(_GOOGLE_PLAY_LOCKS, f"wallet:{user_id}"):
+        t_snap = await txn_ref.get()
+        w_snap = await wallet_ref.get()
+        w_payload, full_txn, result = _evaluate(t_snap, w_snap)
+        if w_payload is not None:
+            await wallet_ref.set(w_payload, merge=True)
+        if full_txn is not None:
+            await txn_ref.set(full_txn)
+        if not result["already_processed"]:
+            u_snap = await db.collection("users").document(user_id).get()
+            if u_snap.exists:
+                await db.collection("users").document(user_id).set(
+                    {"wallet_balance": result["balance"], "updated_at": ts}, merge=True
+                )
+        return result
+
+
+async def _reverse_google_play_purchase(
+    *,
+    purchase_token: Optional[str] = None,
+    purchase_token_hash: Optional[str] = None,
+    order_id: Optional[str] = None,
+    reason: str = "voided",
+    status: str = "refunded",
+) -> dict:
+    """Idempotently revoke/refund a Google Play purchase and adjust wallet credits safely."""
+    if db is None:
+        raise HTTPException(503, "Database service unavailable")
+
+    tok_hash = purchase_token_hash or (_google_play_token_hash(purchase_token) if purchase_token else None)
+    orig_snap = None
+    if tok_hash:
+        orig_doc_id = _google_play_txn_id(tok_hash)
+        snap = await db.collection("transactions").document(orig_doc_id).get()
+        if snap.exists:
+            orig_snap = snap
+    if orig_snap is None and order_id:
+        async for _d in db.collection("transactions").where(
+            filter=firestore.FieldFilter("google_play_order_id", "==", order_id)
+        ).limit(1).stream():
+            orig_snap = _d
+            break
+
+    if orig_snap is None or not orig_snap.exists:
+        return {"reversed": False, "already_reversed": False, "reason": "transaction_not_found"}
+
+    orig = orig_snap.to_dict() or {}
+    orig_doc_id = orig.get("id") or orig_snap.id
+    user_id = orig.get("user_id")
+    if not user_id:
+        return {"reversed": False, "already_reversed": False, "reason": "missing_user"}
+
+    async with _get_keyed_lock(_GOOGLE_PLAY_LOCKS, f"rev:{orig_doc_id}"):
+        latest_orig_snap = await db.collection("transactions").document(orig_doc_id).get()
+        latest_orig = latest_orig_snap.to_dict() if latest_orig_snap.exists else orig
+        rev_doc_id = f"gp_rev_{orig_doc_id}"
+        rev_snap = await db.collection("transactions").document(rev_doc_id).get()
+        if str(latest_orig.get("status") or "").lower() in ("refunded", "revoked", "voided") or rev_snap.exists:
+            return {"reversed": False, "already_reversed": True, "transaction_id": orig_doc_id}
+
+        wallet_ref = await _resolve_wallet_ref(user_id)
+        orig_ref = db.collection("transactions").document(orig_doc_id)
+        rev_ref = db.collection("transactions").document(rev_doc_id)
+        ts = now().isoformat()
+        orig_credits = max(0, int(latest_orig.get("credits") or 0))
+
+        def _evaluate_rev(o_snap, r_snap, w_snap):
+            o_data = o_snap.to_dict() if o_snap.exists else latest_orig
+            if r_snap.exists or str(o_data.get("status") or "").lower() in ("refunded", "revoked", "voided"):
+                return None, None, None, {"reversed": False, "already_reversed": True, "transaction_id": orig_doc_id}
+            w_data = w_snap.to_dict() if w_snap.exists else None
+            current_bal = max(0, int((w_data or {}).get("balance") or 0))
+            deduct = min(current_bal, orig_credits)
+            new_bal = max(0, current_bal - deduct)
+            deficit = max(0, orig_credits - deduct)
+            orig_patch = {
+                "status": status,
+                "reversed_at": ts,
+                "reversal_reason": reason,
+                "credits_reversed": deduct,
+                "wallet_deficit_credits": deficit,
+                "updated_at": ts,
+            }
+            wallet_patch = None
+            if w_data is not None:
+                wallet_patch = {
+                    "balance": new_bal,
+                    "updated_at": ts,
+                }
+            rev_doc = {
+                "id": rev_doc_id,
+                "user_id": user_id,
+                "type": "refund",
+                "provider": "google_play",
+                "status": status,
+                "amount": 0,
+                "credits": -deduct,
+                "original_transaction_id": orig_doc_id,
+                "google_play_order_id": o_data.get("google_play_order_id"),
+                "google_play_product_id": o_data.get("google_play_product_id"),
+                "plan_id": o_data.get("plan_id"),
+                "plan_name": o_data.get("plan_name"),
+                "description": f"Google Play purchase {status} ({o_data.get('plan_name') or 'Credit Pack'})",
+                "created_at": ts,
+            }
+            return orig_patch, wallet_patch, rev_doc, {
+                "reversed": True,
+                "already_reversed": False,
+                "transaction_id": orig_doc_id,
+                "reversal_id": rev_doc_id,
+                "credits_reversed": deduct,
+                "balance": new_bal,
+                "deficit": deficit,
+            }
+
+        tx_factory = getattr(db, "transaction", None)
+        if callable(tx_factory):
+            try:
+                @firestore.async_transactional
+                async def _txn_rev(tx):
+                    o_snap = await orig_ref.get(transaction=tx)
+                    r_snap = await rev_ref.get(transaction=tx)
+                    w_snap = await wallet_ref.get(transaction=tx)
+                    orig_patch, wallet_patch, rev_doc, res = _evaluate_rev(o_snap, r_snap, w_snap)
+                    if orig_patch is not None:
+                        tx.set(orig_ref, orig_patch, merge=True)
+                    if wallet_patch is not None:
+                        tx.set(wallet_ref, wallet_patch, merge=True)
+                    if rev_doc is not None:
+                        tx.create(rev_ref, rev_doc)
+                    return res
+
+                res = await _txn_rev(tx_factory())
+                if res.get("reversed"):
+                    u_snap = await db.collection("users").document(user_id).get()
+                    if u_snap.exists:
+                        await db.collection("users").document(user_id).set(
+                            {"wallet_balance": res["balance"], "updated_at": ts}, merge=True
+                        )
+                return res
+            except (TypeError, AttributeError):
+                pass
+
+        async with _get_keyed_lock(_GOOGLE_PLAY_LOCKS, f"wallet:{user_id}"):
+            o_snap = await orig_ref.get()
+            r_snap = await rev_ref.get()
+            w_snap = await wallet_ref.get()
+            orig_patch, wallet_patch, rev_doc, res = _evaluate_rev(o_snap, r_snap, w_snap)
+            if orig_patch is not None:
+                await orig_ref.set(orig_patch, merge=True)
+            if wallet_patch is not None:
+                await wallet_ref.set(wallet_patch, merge=True)
+            if rev_doc is not None:
+                await rev_ref.set(rev_doc)
+            if res.get("reversed"):
+                u_snap = await db.collection("users").document(user_id).get()
+                if u_snap.exists:
+                    await db.collection("users").document(user_id).set(
+                        {"wallet_balance": res["balance"], "updated_at": ts}, merge=True
+                    )
+            return res
+
+
+@api.get("/payments/google-play/config")
+async def google_play_config():
+    """Return Android Google Play SKU mapping and availability metadata."""
+    plans_list = await _load_plans()
+    plans_by_id = {p["id"]: p for p in plans_list}
+    products = []
+    for sku, cfg in GOOGLE_PLAY_PRODUCT_MAP.items():
+        plan = plans_by_id.get(cfg["plan_id"]) or await _get_plan(cfg["plan_id"])
+        if not plan or plan.get("active") is False:
+            continue
+        is_single = cfg["plan_id"] == "single"
+        enabled_android = bool(GOOGLE_PLAY_ENABLE_SINGLE_PACK) if is_single else bool(cfg.get("enabled_android_default", True))
+        products.append({
+            "product_id": sku,
+            "plan_id": plan["id"],
+            "plan_name": plan["name"],
+            "credits": int(plan["credits"]),
+            "web_price_inr": plan.get("price"),
+            "enabled_android": enabled_android,
+            "unavailable_reason": None if enabled_android else cfg.get("unavailable_reason"),
+        })
+    return {
+        "package_name": GOOGLE_PLAY_PACKAGE_NAME,
+        "verification_configured": _google_play_enabled(),
+        "products": products,
+    }
+
+
+@api.post("/payments/google-play/verify")
+async def google_play_verify(req: GooglePlayVerifyReq, user=Depends(get_user)):
+    """Verify a Google Play consumable purchase server-side and grant credits atomically."""
+    if db is None:
+        raise HTTPException(503, "Database service unavailable")
+    if not _google_play_enabled():
+        raise HTTPException(503, "Google Play billing verification is not configured on the server.")
+
+    req_pkg = (req.package_name or GOOGLE_PLAY_PACKAGE_NAME).strip()
+    if req_pkg != GOOGLE_PLAY_PACKAGE_NAME:
+        raise HTTPException(400, "Package name does not match this application.")
+
+    sku_cfg = GOOGLE_PLAY_PRODUCT_MAP.get(req.product_id)
+    if not sku_cfg:
+        raise HTTPException(400, "Unknown Google Play product ID.")
+
+    mapped_plan_id = sku_cfg["plan_id"]
+    if req.plan_id and req.plan_id != mapped_plan_id:
+        raise HTTPException(400, "Requested plan does not match Google Play product.")
+
+    plan = await _get_plan(mapped_plan_id)
+    if not plan or plan.get("active") is False:
+        raise HTTPException(404, "Plan not found or inactive.")
+
+    token_hash = _google_play_token_hash(req.purchase_token)
+    txn_doc_id = _google_play_txn_id(token_hash)
+
+    async with _get_keyed_lock(_GOOGLE_PLAY_LOCKS, txn_doc_id):
+        # Fast idempotent / cross-user replay check before external Play call
+        existing_snap = await db.collection("transactions").document(txn_doc_id).get()
+        existing = existing_snap.to_dict() if existing_snap.exists else None
+        if not existing:
+            async for _d in db.collection("transactions").where(
+                filter=firestore.FieldFilter("google_play_token_hash", "==", token_hash)
+            ).limit(1).stream():
+                existing = _d.to_dict()
+                break
+
+        if existing:
+            if existing.get("user_id") != user["id"]:
+                raise HTTPException(409, "Purchase token has already been claimed by another account.")
+            status_val = str(existing.get("status") or "").lower()
+            if status_val in ("refunded", "revoked", "voided"):
+                raise HTTPException(409, "This purchase has been refunded or revoked.")
+            consumed_on_play = bool(existing.get("consumed_on_play"))
+            if not consumed_on_play:
+                consumed_on_play = await _google_play_consume_product_purchase(
+                    GOOGLE_PLAY_PACKAGE_NAME, req.product_id, req.purchase_token
+                )
+                if consumed_on_play:
+                    await db.collection("transactions").document(existing.get("id") or txn_doc_id).set(
+                        {"consumed_on_play": True, "consumed_at": now().isoformat()}, merge=True
+                    )
+            w_ref = await _resolve_wallet_ref(user["id"])
+            w_snap = await w_ref.get()
+            bal = int((w_snap.to_dict() or {}).get("balance") or 0) if w_snap.exists else 0
+            return {
+                "success": True,
+                "verified": True,
+                "pending": False,
+                "already_processed": True,
+                "should_consume": True,
+                "consumed_on_play": consumed_on_play,
+                "transaction_id": existing.get("id") or txn_doc_id,
+                "order_id": existing.get("google_play_order_id"),
+                "product_id": req.product_id,
+                "plan_id": plan["id"],
+                "credits": int(plan["credits"]),
+                "balance": bal,
+                "message": "Purchase already processed.",
+            }
+
+        # Verify authoritative purchase state with Google Play Developer API
+        play_data = await _google_play_get_product_purchase(
+            GOOGLE_PLAY_PACKAGE_NAME, req.product_id, req.purchase_token
+        )
+        if not _google_play_matches_owner(play_data, user["id"]):
+            raise HTTPException(403, "Purchase belongs to a different user account.")
+
+        try:
+            purchase_state = int(play_data.get("purchaseState", -1))
+        except (TypeError, ValueError):
+            purchase_state = -1
+
+        if purchase_state == 2:
+            w_ref = await _resolve_wallet_ref(user["id"])
+            w_snap = await w_ref.get()
+            bal = int((w_snap.to_dict() or {}).get("balance") or 0) if w_snap.exists else 0
+            return JSONResponse(
+                status_code=202,
+                content={
+                    "success": False,
+                    "verified": False,
+                    "pending": True,
+                    "already_processed": False,
+                    "should_consume": False,
+                    "status": "pending",
+                    "product_id": req.product_id,
+                    "plan_id": plan["id"],
+                    "credits": 0,
+                    "balance": bal,
+                    "message": "Payment is pending confirmation on Google Play. Credits will be added once payment completes.",
+                },
+            )
+        if purchase_state == 1:
+            raise HTTPException(400, "Google Play reports this purchase was canceled.")
+        if purchase_state != 0:
+            raise HTTPException(400, "Google Play purchase is not in a completed state.")
+
+        play_order_id = str(play_data.get("orderId") or req.order_id or "").strip()
+        ts = now().isoformat()
+        credits_to_grant = int(plan["credits"])
+        txn_payload = {
+            "id": txn_doc_id,
+            "user_id": user["id"],
+            "type": "purchase",
+            "plan_id": plan["id"],
+            "plan_name": plan["name"],
+            "amount": plan["price"],
+            "currency": "INR",
+            "credits": credits_to_grant,
+            "status": "success",
+            "provider": "google_play",
+            "google_play_product_id": req.product_id,
+            "google_play_order_id": play_order_id,
+            "google_play_token_hash": token_hash,
+            "google_play_purchase_time_ms": play_data.get("purchaseTimeMillis"),
+            "consumed_on_play": False,
+            "description": f"{plan['name']} ({credits_to_grant} credits) — Google Play",
+            "created_at": ts,
+            "updated_at": ts,
+        }
+        grant_res = await _atomic_google_play_grant(
+            user["id"], txn_doc_id, txn_payload, credits_to_grant
+        )
+        # Consume ONLY after atomic verification & credit grant succeeded
+        consumption_state = int(play_data.get("consumptionState", 0) or 0)
+        consumed_on_play = consumption_state == 1
+        if not consumed_on_play:
+            consumed_on_play = await _google_play_consume_product_purchase(
+                GOOGLE_PLAY_PACKAGE_NAME, req.product_id, req.purchase_token
+            )
+        if consumed_on_play:
+            await db.collection("transactions").document(txn_doc_id).set(
+                {"consumed_on_play": True, "consumed_at": now().isoformat()}, merge=True
+            )
+
+        return {
+            "success": True,
+            "verified": True,
+            "pending": False,
+            "already_processed": bool(grant_res["already_processed"]),
+            "should_consume": True,
+            "consumed_on_play": consumed_on_play,
+            "transaction_id": txn_doc_id,
+            "order_id": play_order_id,
+            "product_id": req.product_id,
+            "plan_id": plan["id"],
+            "credits": credits_to_grant,
+            "balance": grant_res["balance"],
+            "message": "Purchase already processed." if grant_res["already_processed"] else "Google Play purchase verified.",
+        }
+
+
+@api.post("/payments/google-play/rtdn")
+async def google_play_rtdn_webhook(
+    request: Request,
+    token: Optional[str] = None,
+    x_goog_channel_token: Optional[str] = Header(None),
+):
+    """Handle Google Play Real-Time Developer Notifications (voided/refunded/canceled one-time purchases)."""
+    if not GOOGLE_PLAY_WEBHOOK_SECRET:
+        raise HTTPException(503, "Google Play RTDN webhook secret is not configured.")
+    supplied = (x_goog_channel_token or token or "").strip()
+    if not supplied or not hmac.compare_digest(supplied, GOOGLE_PLAY_WEBHOOK_SECRET):
+        raise HTTPException(401, "Invalid Google Play RTDN webhook token.")
+
+    try:
+        envelope = await request.json()
+    except Exception:
+        raise HTTPException(400, "Invalid RTDN payload")
+
+    msg = envelope.get("message") if isinstance(envelope.get("message"), dict) else {}
+    raw_b64 = msg.get("data")
+    payload = envelope
+    if isinstance(raw_b64, str) and raw_b64.strip():
+        try:
+            payload = json.loads(base64.b64decode(raw_b64).decode("utf-8"))
+        except Exception:
+            raise HTTPException(400, "Invalid base64 RTDN data payload")
+
+    if isinstance(payload.get("voidedPurchaseNotification"), dict):
+        vp = payload["voidedPurchaseNotification"]
+        res = await _reverse_google_play_purchase(
+            purchase_token=vp.get("purchaseToken"),
+            order_id=vp.get("orderId"),
+            reason=f"rtdn_refund_type_{vp.get('refundType', 'unknown')}",
+            status="refunded",
+        )
+        return {"success": True, "handled": True, "event": "voidedPurchaseNotification", **res}
+
+    otp = payload.get("oneTimeProductNotification")
+    if isinstance(otp, dict):
+        n_type = int(otp.get("notificationType") or 0)
+        # 2 = CANCELED / REVOKED
+        if n_type == 2 and otp.get("purchaseToken"):
+            res = await _reverse_google_play_purchase(
+                purchase_token=otp.get("purchaseToken"),
+                reason="rtdn_one_time_canceled",
+                status="revoked",
+            )
+            return {"success": True, "handled": True, "event": "oneTimeProductCanceled", **res}
+
+    return {"success": True, "handled": False}
+
+
 @api.get("/transactions")
 async def transactions(user=Depends(get_user)):
     try:
@@ -10778,9 +11453,10 @@ def _is_paid_transaction(tx: dict) -> bool:
     if amt <= 0:
         return False
     return (
-        str(tx.get("provider") or "").lower() == "razorpay"
+        str(tx.get("provider") or "").lower() in ("razorpay", "google_play")
         or bool(tx.get("razorpay_payment_id"))
         or bool(tx.get("razorpay_order_id"))
+        or bool(tx.get("google_play_order_id"))
         or bool(tx.get("plan_id") and t_type in ("", "purchase", "payment", "plan_purchase"))
     )
 
@@ -11077,7 +11753,9 @@ async def _admin_metric_drilldown(
             if search_term in " ".join(str(row.get(k) or "") for k in (
                 "id", "name", "mobile", "email", "user_name", "user_mobile", "user_email",
                 "case_number", "party_name", "nickname", "template_name", "plan_name",
-                "razorpay_payment_id", "razorpay_order_id", "subject", "message", "status", "type"
+                "razorpay_payment_id", "razorpay_order_id",
+                "google_play_order_id", "google_play_product_id", "provider",
+                "subject", "message", "status", "type"
             )).lower()
         ]
 
@@ -11141,6 +11819,41 @@ async def admin_list_payments(
         limit=limit,
         offset=offset,
     )
+
+
+@api.post("/payments/google-play/voided-sync")
+async def google_play_voided_sync(
+    start_time_ms: Optional[int] = None,
+    admin=Depends(require_super_admin),
+):
+    """Reconcile Google Play voided/refunded purchases and reverse unconsumed credits safely."""
+    if db is None:
+        raise HTTPException(503, "Database service unavailable")
+    if not _google_play_enabled():
+        raise HTTPException(503, "Google Play billing verification is not configured on the server.")
+    voided = await _google_play_list_voided_purchases(GOOGLE_PLAY_PACKAGE_NAME, start_time_ms=start_time_ms)
+    reversed_count = 0
+    already_reversed_count = 0
+    details = []
+    for item in voided:
+        res = await _reverse_google_play_purchase(
+            purchase_token=item.get("purchaseToken"),
+            order_id=item.get("orderId"),
+            reason=f"voided_reason_{item.get('voidedReason', 'unknown')}",
+            status="refunded",
+        )
+        if res.get("reversed"):
+            reversed_count += 1
+        elif res.get("already_reversed"):
+            already_reversed_count += 1
+        details.append({"order_id": item.get("orderId"), **res})
+    return {
+        "success": True,
+        "checked": len(voided),
+        "reversed": reversed_count,
+        "already_reversed": already_reversed_count,
+        "details": details,
+    }
 
 # ============================================================
 # USERS ADMIN API
