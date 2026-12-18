@@ -7,18 +7,18 @@ import { Radius, Spacing } from "@/src/theme/tokens";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { useKeyboardHeight } from "@/src/hooks/useKeyboardHeight";
 import {
+  DropdownOption,
+  buildDropdownOptions,
   canClearDropdown,
+  findSelectedDropdownOption,
   getDropdownClearAccessibilityLabel,
   getDropdownClearLabel,
+  getDropdownSelectOptionLabel,
   hasDropdownValue,
+  resolveDropdownSelectionValue,
 } from "@/src/utils/dropdown";
 
-export interface Option {
-  id: string;
-  label: string;
-  sublabel?: string;
-  pinnable?: boolean;
-}
+export type Option = DropdownOption;
 
 interface Props {
   label?: string;
@@ -66,8 +66,9 @@ export function Dropdown({
   language,
 }: Props) {
   const { colors } = useTheme();
-  const { t, ui, appLang } = useAppLanguage();
-  const activeLang = language || appLang;
+  const { t, appLang } = useAppLanguage();
+  const activeLang: "en" | "gu" = (language || appLang || "en") === "gu" ? "gu" : "en";
+  const uiLocal = (en: string, gu: string) => (activeLang === "gu" ? gu : en);
   const { isDesktop } = useResponsive();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -77,39 +78,26 @@ export function Dropdown({
   const clearText = getDropdownClearLabel(activeLang, clearLabel);
   const clearA11yLabel = getDropdownClearAccessibilityLabel(label, activeLang, clearLabel);
   const showSearch = searchable ?? (Array.isArray(options) && options.length > 8);
-  const selected = useMemo(() => {
-    const valStr = value ? String(value).toLowerCase() : "";
-    return options.find(
-      (o) =>
-        o.id === value ||
-        (value &&
-          (o.id?.toLowerCase() === valStr ||
-            o.label === value ||
-            o.label?.toLowerCase() === valStr ||
-            o.sublabel === value))
-    );
-  }, [options, value]);
+  const selected = useMemo(
+    () => findSelectedDropdownOption(Array.isArray(options) ? options : [], value),
+    [options, value]
+  );
 
   const favSet = useMemo(() => new Set(favouriteIds || []), [favouriteIds]);
 
-  const filtered = useMemo(() => {
-    let list = Array.isArray(options) ? options : [];
-    if (showSearch && query.trim()) {
-      const q = query.toLowerCase().trim();
-      list = list.filter(
-        (o) =>
-          (o.label || "").toLowerCase().includes(q) ||
-          (o.sublabel || "").toLowerCase().includes(q) ||
-          (o.id || "").toLowerCase().includes(q)
-      );
-    }
-    if (favouriteIds && favouriteIds.length) {
-      const favs = list.filter((o) => favSet.has(o.id));
-      const rest = list.filter((o) => !favSet.has(o.id));
-      list = [...favs, ...rest];
-    }
-    return list;
-  }, [options, query, showSearch, favouriteIds, favSet]);
+  const filtered = useMemo(
+    () =>
+      buildDropdownOptions(options, {
+        language: activeLang,
+        query,
+        showSearch,
+        favouriteIds,
+        currentValue: value,
+        // Clear UI inside Dropdown is handled by -clear-btn and -clear-opt governed by canClearDropdown.
+        allowClear: false,
+      }),
+    [options, activeLang, query, showSearch, favouriteIds, value]
+  );
 
   const close = () => {
     setOpen(false);
@@ -228,7 +216,7 @@ export function Dropdown({
             onPress={(e) => e.stopPropagation()}
           >
             <View style={styles.sheetHead}>
-              <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>{label || (activeLang === "gu" ? "પસંદ કરો" : "Select")}</Text>
+              <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>{label || getDropdownSelectOptionLabel(activeLang)}</Text>
               <Pressable
                 onPress={close}
                 hitSlop={12}
@@ -250,7 +238,7 @@ export function Dropdown({
                 <Ionicons name="search" size={16} color={colors.muted} />
                 <TextInput
                   testID={testID ? `${testID}-search` : undefined}
-                  placeholder={activeLang === "gu" ? "વિકલ્પ શોધો..." : "Search options..."}
+                  placeholder={uiLocal("Search options...", "વિકલ્પ શોધો...")}
                   placeholderTextColor={colors.muted}
                   value={query}
                   onChangeText={setQuery}
@@ -296,7 +284,7 @@ export function Dropdown({
               <View style={styles.centerBox}>
                 <ActivityIndicator size="small" color={colors.brandPrimary} />
                 <Text style={{ color: colors.muted, marginTop: Spacing.sm, fontSize: 13 }}>
-                  {activeLang === "gu" ? "માહિતી લોડ થઈ રહી છે..." : ui("Loading options...", "માહિતી લોડ થઈ રહી છે...")}
+                  {uiLocal("Loading options...", "માહિતી લોડ થઈ રહી છે...")}
                 </Text>
               </View>
             ) : error ? (
@@ -323,9 +311,7 @@ export function Dropdown({
                   testID={testID ? `${testID}-empty-text` : undefined}
                   style={{ color: colors.muted, textAlign: "center", fontSize: 14 }}
                 >
-                  {query.trim()
-                    ? (activeLang === "gu" ? "કોઈ પરિણામ મળ્યું નથી" : "No matches found")
-                    : (emptyMessage || (activeLang === "gu" ? "કોઈ વિકલ્પ ઉપલબ્ધ નથી" : "No options available"))}
+                  {query.trim() ? uiLocal("No matches found", "કોઈ પરિણામ મળ્યું નથી") : (emptyMessage || uiLocal("No options available", "કોઈ વિકલ્પ ઉપલબ્ધ નથી"))}
                 </Text>
               </View>
             ) : (
@@ -338,13 +324,21 @@ export function Dropdown({
                 maxToRenderPerBatch={20}
                 windowSize={5}
                 renderItem={({ item: o }) => {
-                  const isFav = favSet.has(o.id);
-                  const showStar = onToggleFavourite && o.pinnable !== false && o.id !== "other";
+                  const isClear = Boolean(o.isClearOption);
+                  const isFav = !isClear && favSet.has(o.id);
+                  const showStar = !isClear && onToggleFavourite && o.pinnable !== false && o.id !== "other";
                   return (
                     <Pressable
-                      testID={`${testID}-opt-${o.id}`}
+                      testID={isClear ? (testID ? `${testID}-opt-clear` : undefined) : (testID ? `${testID}-opt-${o.id}` : undefined)}
                       onPress={() => {
-                        onChange(o.id);
+                        const resolved = resolveDropdownSelectionValue(o.id);
+                        if (isClear || resolved === "") {
+                          close();
+                          onClear?.();
+                          onChange("");
+                          return;
+                        }
+                        onChange(resolved);
                         close();
                       }}
                       style={({ pressed }) => [
@@ -373,14 +367,20 @@ export function Dropdown({
                         </Pressable>
                       ) : null}
                       <View style={{ flex: 1 }}>
-                        <Text style={{ color: colors.onSurface, fontSize: 15, fontWeight: value === o.id ? "700" : "400" }}>
+                        <Text
+                          style={{
+                            color: isClear && !value ? colors.muted : colors.onSurface,
+                            fontSize: 15,
+                            fontWeight: !isClear && value === o.id ? "700" : isClear ? "500" : "400",
+                          }}
+                        >
                           {o.label}
                         </Text>
                         {o.sublabel ? (
                           <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{o.sublabel}</Text>
                         ) : null}
                       </View>
-                      {value === o.id ? <Ionicons name="checkmark-circle" size={20} color={colors.brandPrimary} /> : null}
+                      {!isClear && value === o.id ? <Ionicons name="checkmark-circle" size={20} color={colors.brandPrimary} /> : null}
                     </Pressable>
                   );
                 }}

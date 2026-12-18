@@ -6,18 +6,34 @@
 export const DROPDOWN_TEXT = {
   en: {
     clearSelection: "Clear selection",
+    selectOption: "Select",
     clearFieldPrefix: "Clear",
     requiredError: "This selection is required.",
   },
   gu: {
     clearSelection: "પસંદગી દૂર કરો",
+    selectOption: "પસંદ કરો",
     clearFieldPrefix: "દૂર કરો",
     requiredError: "આ વિગત પસંદ કરવી જરૂરી છે.",
   },
 } as const;
 
+export const CLEAR_DROPDOWN_OPTION_ID = "__SELECT_CLEAR__";
+
+export interface DropdownOption {
+  id: string;
+  label: string;
+  sublabel?: string;
+  pinnable?: boolean;
+  isClearOption?: boolean;
+}
+
+export function isClearDropdownOptionId(optionId: unknown): boolean {
+  return optionId === CLEAR_DROPDOWN_OPTION_ID;
+}
+
 export function hasDropdownValue(value: string | null | undefined): boolean {
-  if (value === null || value === undefined) return false;
+  if (value === null || value === undefined || isClearDropdownOptionId(value)) return false;
   return typeof value === "string" ? value.trim().length > 0 : Boolean(value);
 }
 
@@ -47,6 +63,14 @@ export function getDropdownClearLabel(
   return language === "gu"
     ? DROPDOWN_TEXT.gu.clearSelection
     : DROPDOWN_TEXT.en.clearSelection;
+}
+
+export function getDropdownSelectOptionLabel(
+  language: "en" | "gu" | string = "en"
+): string {
+  return language === "gu"
+    ? DROPDOWN_TEXT.gu.selectOption
+    : DROPDOWN_TEXT.en.selectOption;
 }
 
 export function getDropdownClearAccessibilityLabel(
@@ -342,4 +366,105 @@ export function applyTemplateDropdownDependencies(
   }
 
   return next;
+}
+
+export function resolveDropdownSelectionValue(optionId: string): string {
+  if (!optionId || isClearDropdownOptionId(optionId)) {
+    return "";
+  }
+  return optionId;
+}
+
+export function isEmptyDropdownValue(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (isClearDropdownOptionId(value)) return true;
+  return String(value).trim() === "";
+}
+
+export function findSelectedDropdownOption<T extends DropdownOption>(
+  options: T[],
+  value: string | null | undefined
+): T | undefined {
+  if (isEmptyDropdownValue(value)) return undefined;
+  const valStr = String(value).toLowerCase();
+  return options.find(
+    (o) =>
+      o.id !== "" &&
+      !o.isClearOption &&
+      (o.id === value ||
+        o.id?.toLowerCase() === valStr ||
+        o.label === value ||
+        o.label?.toLowerCase() === valStr ||
+        o.sublabel === value)
+  );
+}
+
+export interface BuildDropdownOptionsConfig {
+  language?: "en" | "gu";
+  query?: string;
+  showSearch?: boolean;
+  favouriteIds?: string[];
+  currentValue?: string | null;
+  allowClear?: boolean;
+}
+
+export function buildDropdownOptions(
+  rawOptions: DropdownOption[] = [],
+  config: BuildDropdownOptionsConfig = {}
+): DropdownOption[] {
+  const {
+    language = "en",
+    query = "",
+    showSearch = false,
+    favouriteIds,
+    currentValue,
+    allowClear = true,
+  } = config;
+
+  // Strip any stray empty/placeholder entries from caller options so only one canonical clear row exists.
+  const baseOptions = (Array.isArray(rawOptions) ? rawOptions : []).filter(
+    (o) => o && o.id !== "" && !isClearDropdownOptionId(o.id) && !o.isClearOption
+  );
+
+  const q = showSearch ? query.toLowerCase().trim() : "";
+  let realFiltered = baseOptions;
+  if (q) {
+    realFiltered = baseOptions.filter(
+      (o) =>
+        (o.label || "").toLowerCase().includes(q) ||
+        (o.sublabel || "").toLowerCase().includes(q) ||
+        (o.id || "").toLowerCase().includes(q)
+    );
+  }
+
+  if (favouriteIds && favouriteIds.length > 0) {
+    const favSet = new Set(favouriteIds);
+    const favs = realFiltered.filter((o) => favSet.has(o.id));
+    const rest = realFiltered.filter((o) => !favSet.has(o.id));
+    realFiltered = [...favs, ...rest];
+  }
+
+  if (!allowClear) {
+    return realFiltered;
+  }
+
+  const selectLabel = getDropdownSelectOptionLabel(language);
+  const clearMatchesQuery =
+    !q ||
+    selectLabel.toLowerCase().includes(q) ||
+    "select".includes(q) ||
+    "પસંદ કરો".includes(q);
+  const hasRealContent = realFiltered.length > 0 || !isEmptyDropdownValue(currentValue);
+
+  if (clearMatchesQuery && hasRealContent) {
+    const clearOption: DropdownOption = {
+      id: CLEAR_DROPDOWN_OPTION_ID,
+      label: selectLabel,
+      pinnable: false,
+      isClearOption: true,
+    };
+    return [clearOption, ...realFiltered];
+  }
+
+  return realFiltered;
 }

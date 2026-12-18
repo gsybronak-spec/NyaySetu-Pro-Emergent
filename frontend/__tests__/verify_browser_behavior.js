@@ -142,7 +142,12 @@ async function runBrowserVerification() {
   // Scenario 1D: Category Filters preserve relative Admin order
   const categories = ["Civil", "Criminal", "General"];
   for (const cat of categories) {
-    const homeFiltered = warmPairs.filter((p) => p.category.toLowerCase() === cat.toLowerCase()).map((p) => p.baseKey);
+    const homeFiltered = warmPairs
+      .filter((p) =>
+        p.category.toLowerCase() === cat.toLowerCase() ||
+        (Array.isArray(p.categories) && p.categories.some((c) => String(c).toLowerCase() === cat.toLowerCase()))
+      )
+      .map((p) => p.baseKey);
     const tplFiltered = searchTemplatePairs("", cat, new Set(), warmPairs).map((m) => m.pair.baseKey);
     assert.deepStrictEqual(tplFiltered, homeFiltered, `Category '${cat}' must preserve relative Admin order`);
   }

@@ -14,9 +14,9 @@ import {
 export function runInstantStartupCacheTests() {
   console.log("=== EXECUTING INSTANT STARTUP & CACHE BENCHMARK TEST SUITE ===");
 
-  // 1. Authoritative baseline production order from catalogSeed (18 active templates)
+  // 1. Authoritative baseline production order from catalogSeed (20 active templates)
   const authoritativeAdminOrder = [...SEED_TEMPLATE_ORDER];
-  assert.strictEqual(authoritativeAdminOrder.length, 18, "Authoritative seed order must contain 18 active templates");
+  assert.strictEqual(authoritativeAdminOrder.length, 20, "Authoritative seed order must contain 20 active templates");
 
   // Benchmark Metric 1: Time to first template render with warm cache
   const simulatedStorage = new Map<string, string>();
@@ -35,7 +35,7 @@ export function runInstantStartupCacheTests() {
 
   console.log(`[MEASUREMENT] Warm cache time-to-first-render: ${warmDurationMs.toFixed(3)} ms`);
   assert.ok(warmDurationMs < 5.0, "Warm cache time-to-first-render must be under 5ms (instant)");
-  assert.strictEqual(warmPairs.length, 18, "Warm cache must render all 18 active seed templates");
+  assert.strictEqual(warmPairs.length, 20, "Warm cache must render all 20 active seed templates");
   assert.deepStrictEqual(
     warmPairs.map((p) => p.baseKey),
     authoritativeAdminOrder,
@@ -53,7 +53,7 @@ export function runInstantStartupCacheTests() {
 
   console.log(`[MEASUREMENT] Cold cache (authoritative seed) time-to-first-render: ${coldDurationMs.toFixed(3)} ms`);
   assert.ok(coldDurationMs < 5.0, "Cold startup with seed must be under 5ms");
-  assert.strictEqual(coldPairs.length, 18, "Cold cache must render all 18 active seed templates");
+  assert.strictEqual(coldPairs.length, 20, "Cold cache must render all 20 active seed templates");
   assert.deepStrictEqual(
     coldPairs.map((p) => p.baseKey),
     authoritativeAdminOrder,

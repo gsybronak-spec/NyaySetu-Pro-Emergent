@@ -396,8 +396,8 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
   };
 
   const showComplaint = !!form.case_type_id;
-  const showLaw = form.complaint_type === "private";
-  const showOther = form.complaint_type === "other";
+  const showLaw = showComplaint && form.complaint_type === "private";
+  const showOther = showComplaint && form.complaint_type === "other";
 
   // Keep stored custom field keys editable even if the admin form config changed (edit persistence),
   // unless the user cleared the Case Type.
@@ -757,7 +757,7 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                   </>
                 )}
 
-                {form.complaint_type === "police" && (
+                {showComplaint && form.complaint_type === "police" && (
                   <>
                     <Dropdown
                       testID="police-station"
@@ -1058,7 +1058,7 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
             </>
           )}
 
-          {form.complaint_type === "police" && (
+          {showComplaint && form.complaint_type === "police" && (
             <>
               <Dropdown
                 testID="police-station"

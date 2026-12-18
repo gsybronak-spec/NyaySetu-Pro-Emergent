@@ -54,6 +54,9 @@ const { runFeedbackFrontendTests } = require("./test_feedback.test.ts");
 const { runCaseDetailAppsAndDraftsTests } = require("./test_case_detail_apps_drafts.test.ts");
 const { runDropdownClearTests } = require("./test_dropdown_clear.test.ts");
 const { runGooglePlayBillingTests } = require("./test_google_play_billing.test.ts");
+const { runDastavejiPuravaListTests } = require("./test_dastaveji_purava_list.test.ts");
+const { runGlobalDropdownClearTests } = require("./test_global_dropdown_clear.test.ts");
+const { runWithdrawPurshisTests } = require("./test_withdraw_purshis.test.ts");
 (async () => {
   await runDraftBulkDeleteTests();
   await runFinalUIFixesTests();
@@ -70,6 +73,9 @@ const { runGooglePlayBillingTests } = require("./test_google_play_billing.test.t
   runCaseDetailAppsAndDraftsTests();
   runDropdownClearTests();
   await runGooglePlayBillingTests();
+  runDastavejiPuravaListTests();
+  runGlobalDropdownClearTests();
+  runWithdrawPurshisTests();
   require("./verify_browser_behavior.js");
 })().catch((err) => {
   console.error("Test runner failed:", err);

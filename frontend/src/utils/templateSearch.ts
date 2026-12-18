@@ -103,8 +103,11 @@ export function searchTemplatePairs(
         const isFav =
           (favoriteIds && (favoriteIds.has(pair.guId) || favoriteIds.has(pair.enId) || favoriteIds.has(pair.baseKey))) || false;
         if (!isFav) continue;
-      } else if (pair.category.toLowerCase() !== categoryFilter.toLowerCase()) {
-        continue;
+      } else {
+        const filterLower = categoryFilter.toLowerCase();
+        const matchesPrimary = pair.category.toLowerCase() === filterLower;
+        const matchesMulti = Array.isArray(pair.categories) && pair.categories.some((c) => String(c).toLowerCase() === filterLower);
+        if (!matchesPrimary && !matchesMulti) continue;
       }
     }
 
