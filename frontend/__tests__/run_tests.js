@@ -57,6 +57,7 @@ const { runConsumptionOnlyAndWebRazorpayTests } = require("./test_consumption_on
 const { runDastavejiPuravaListTests } = require("./test_dastaveji_purava_list.test.ts");
 const { runGlobalDropdownClearTests } = require("./test_global_dropdown_clear.test.ts");
 const { runWithdrawPurshisTests } = require("./test_withdraw_purshis.test.ts");
+const { runSogandnamuNakalMateTests } = require("./test_sogandnamu_nakal_mate.test.ts");
 (async () => {
   await runDraftBulkDeleteTests();
   await runFinalUIFixesTests();
@@ -76,6 +77,7 @@ const { runWithdrawPurshisTests } = require("./test_withdraw_purshis.test.ts");
   runDastavejiPuravaListTests();
   runGlobalDropdownClearTests();
   runWithdrawPurshisTests();
+  runSogandnamuNakalMateTests();
   require("./verify_browser_behavior.js");
 })().catch((err) => {
   console.error("Test runner failed:", err);

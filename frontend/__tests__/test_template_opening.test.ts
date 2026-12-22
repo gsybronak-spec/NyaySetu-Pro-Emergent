@@ -9,16 +9,16 @@ import { searchTemplatePairs } from "../src/utils/templateSearch";
 
 console.log("=== EXECUTING COMPREHENSIVE TEMPLATE OPENING TEST SUITE ===");
 
-// 1. Verify Catalog Completeness (30 Catalog Pairs / 29 Unique Logical Keys)
+// 1. Verify Catalog Completeness (31 Catalog Pairs / 30 Unique Logical Keys)
 const allPairs = getActiveTemplatePairs();
-assert.strictEqual(allPairs.length, 30, `Expected 30 pairs in catalog, got ${allPairs.length}`);
+assert.strictEqual(allPairs.length, 31, `Expected 31 pairs in catalog, got ${allPairs.length}`);
 
 const baseKeys = allPairs.map((p) => p.baseKey);
 const uniqueBaseKeys = new Set(baseKeys);
-assert.strictEqual(uniqueBaseKeys.size, 29, `Expected 29 unique baseKeys across 30 catalog entries, got ${uniqueBaseKeys.size}`);
+assert.strictEqual(uniqueBaseKeys.size, 30, `Expected 30 unique baseKeys across 31 catalog entries, got ${uniqueBaseKeys.size}`);
 const duplicateKeys = baseKeys.filter((k, idx) => baseKeys.indexOf(k) !== idx);
 assert.deepStrictEqual(duplicateKeys, ["samadhan_purshish"], `Unexpected duplicate baseKeys: ${duplicateKeys.join(", ")}`);
-console.log("PASS 1: Catalog contains 30 entries across 29 unique logical baseKeys (no unexpected duplicates).");
+console.log("PASS 1: Catalog contains 31 entries across 30 unique logical baseKeys (no unexpected duplicates).");
 
 // 2. Verify Every Pair Resolves Both Gujarati and English Variants Cleanly
 let testedVariants = 0;

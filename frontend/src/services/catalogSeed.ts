@@ -2005,6 +2005,7 @@ export const SEED_TEMPLATE_ORDER: string[] = [
   "warrant_no_hath_bido_apvani_arji",
   "dastaveji_purava_list",
   "withdraw_purshis",
+  "sogandnamu_nakal_mate",
 ];
 
 export const SEED_PUBLISHED_TEMPLATES: any[] = [
@@ -2147,6 +2148,14 @@ export const SEED_PUBLISHED_TEMPLATES: any[] = [
     template_id: "withdraw_purshis",
     name_gu: "વિડ્રો પુરસીસ",
     name_en: "Withdrawal Purshis",
+    category: "General",
+    categories: ["Civil", "Criminal", "General"],
+  },
+  {
+    id: "sogandnamu_nakal_mate",
+    template_id: "sogandnamu_nakal_mate",
+    name_gu: "સોગંદનામું – પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા માટે",
+    name_en: "Affidavit for Obtaining Certified / Uncertified Copy",
     category: "General",
     categories: ["Civil", "Criminal", "General"],
   },

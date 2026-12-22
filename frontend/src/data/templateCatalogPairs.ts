@@ -610,6 +610,41 @@ export const TEMPLATE_LOGICAL_PAIRS: TemplateLogicalPair[] = [
       "વિથડ્રો પુરસીસ",
     ],
   },
+  {
+    baseKey: "sogandnamu_nakal_mate",
+    guId: "sogandnamu_nakal_mate",
+    enId: "sogandnamu_nakal_mate",
+    name_gu: "સોગંદનામું – પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા માટે",
+    name_en: "Affidavit for Obtaining Certified / Uncertified Copy",
+    category: "General",
+    categories: ["Civil", "Criminal", "General"],
+    description_gu: "વકીલાતનામું દાખલ ન હોય તેવા કેસમાં સહી-સિક્કાવાળી પ્રમાણિત કે અપ્રમાણિત નકલ મેળવવા માટેનું સોગંદનામું",
+    description_en: "Affidavit filed by a deponent without Vakalatnama on record to obtain a certified or uncertified copy of case documents",
+    keywords_gu: [
+      "સોગંદનામું",
+      "પ્રમાણિત નકલ",
+      "અપ્રમાણિત નકલ",
+      "નકલ મેળવવા",
+      "સોગંદનામું નકલ માટે",
+    ],
+    keywords_en: [
+      "affidavit for obtaining certified uncertified copy",
+      "certified copy affidavit",
+      "uncertified copy affidavit",
+      "affidavit for copy",
+      "deponent affidavit",
+    ],
+    transliterations: ["sogandnamu", "sogand namu", "pramanit nakal sogandnamu", "nakal mate sogandnamu"],
+    aliases: [
+      "sogandnamu_nakal_mate",
+      "affidavit_copy_application",
+      "affidavit_for_copy",
+      "affidavit_certified_uncertified_copy",
+      "સોગંદનામું – પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા માટે",
+      "સોગંદનામું - પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા માટે",
+      "પ્રમાણિત અપ્રમાણિત નકલ સોગંદનામું",
+    ],
+  },
 ];
 
 /**
