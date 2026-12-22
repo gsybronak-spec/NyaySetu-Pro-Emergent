@@ -63,6 +63,10 @@ export function DesktopSidebar({ state, navigation }: BottomTabBarProps) {
       <View style={styles.nav}>
         {NAV_ITEMS.map((item) => {
           const active = activeRoute === item.route;
+          const label =
+            item.route === "subscription" && Platform.OS !== "web"
+              ? ui("Credit Wallet", "ક્રેડિટ વૉલેટ")
+              : t(item.labelKey);
           return (
             <Pressable
               key={item.route}
@@ -75,7 +79,7 @@ export function DesktopSidebar({ state, navigation }: BottomTabBarProps) {
               ]}
             >
               <Ionicons name={item.icon} size={19} color={active ? "#C5A059" : "#A6B1C2"} />
-              <Text style={[styles.navLabel, { color: active ? "#FDFDFD" : "#A6B1C2" }]}>{t(item.labelKey)}</Text>
+              <Text style={[styles.navLabel, { color: active ? "#FDFDFD" : "#A6B1C2" }]}>{label}</Text>
               {active ? <View style={styles.activeDot} /> : null}
             </Pressable>
           );

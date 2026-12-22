@@ -282,6 +282,12 @@ export default function TemplateApplication() {
   const [caseTypes, setCaseTypes] = useState<any[]>(() => catalogCache.peekCaseTypes());
   const [walletBalance, setWalletBalance] = useState<number>(() => user?.wallet_balance ?? 0);
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
+
+  useEffect(() => {
+    if (typeof user?.wallet_balance === "number") {
+      setWalletBalance(user.wallet_balance);
+    }
+  }, [user?.wallet_balance]);
   const [userProfile, setUserProfile] = useState<any>(user);
   const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
@@ -1522,7 +1528,15 @@ export default function TemplateApplication() {
     } catch (e: any) {
       const msg = e?.message || "Unknown error";
       if ((msg.toLowerCase().includes("insufficient") || msg.includes("402")) && !isUnlimited && !wasUpdate) {
-        setNotice({ tone: "err", text: "You have no templates remaining. Please purchase a plan." });
+        setNotice({
+          tone: "err",
+          text:
+            Platform.OS === "web"
+              ? "You have no templates remaining. Please purchase a plan."
+              : language === "gu"
+                ? "તમારી પાસે ક્રેડિટ બાકી નથી. ક્રેડિટ ખરીદવા માટે nyaysetupro.in વેબસાઇટની મુલાકાત લો."
+                : "No credits remaining. Visit nyaysetupro.in on your browser to purchase credits.",
+        });
         setShowPurchaseModal(true);
       } else if (msg.includes("429") || msg.toLowerCase().includes("too many")) {
         setNotice({ tone: "err", text: "Too many requests. Please wait a moment before trying again." });

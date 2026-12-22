@@ -13,7 +13,7 @@ import logging
 import secrets
 import threading
 import base64
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 import math
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -1017,6 +1017,7 @@ _KEYED_LOCKS_GUARD = threading.Lock()
 _USER_BONUS_LOCKS: dict[str, asyncio.Lock] = {}
 _IDENTITY_SIGNUP_LOCKS: dict[str, asyncio.Lock] = {}
 _GOOGLE_PLAY_LOCKS: dict[str, asyncio.Lock] = {}
+_RAZORPAY_LOCKS: dict[str, asyncio.Lock] = {}
 
 
 def _get_keyed_lock(store: dict[str, asyncio.Lock], key: str) -> asyncio.Lock:
@@ -9663,11 +9664,222 @@ def _razorpay_verify_signature(order_id: str, payment_id: str, signature: str) -
         return False
 
 
+def _validate_razorpay_order_for_plan(
+    order: dict,
+    plan: dict,
+    *,
+    entity: Optional[dict] = None,
+) -> Optional[str]:
+    """Validate order (and optional webhook payment entity) against the authoritative plan price/currency.
+
+    Returns an error reason string on mismatch, or None when valid.
+    """
+    try:
+        expected_paise = int(round(float(plan["price"]) * 100))
+    except (TypeError, ValueError, KeyError):
+        return "Invalid plan pricing configuration"
+
+    order_curr = order.get("currency")
+    if order_curr is not None and str(order_curr).strip().upper() != "INR":
+        return "Order currency mismatch"
+
+    recorded_amt = order.get("amount_paise") if order.get("amount_paise") is not None else order.get("amount")
+    if recorded_amt is not None:
+        try:
+            if int(recorded_amt) != expected_paise:
+                return "Order amount does not match selected plan"
+        except (TypeError, ValueError):
+            return "Invalid order amount"
+
+    if entity is not None:
+        ent_curr = entity.get("currency")
+        if ent_curr is not None and str(ent_curr).strip().upper() != "INR":
+            return "Payment currency mismatch"
+        ent_amt = entity.get("amount")
+        if ent_amt is not None:
+            try:
+                if int(ent_amt) < expected_paise:
+                    return "Payment amount is less than selected plan price"
+            except (TypeError, ValueError):
+                return "Invalid payment amount"
+    return None
+
+
+def _is_already_exists_error(exc: Exception) -> bool:
+    return any("alreadyexists" in cls.__name__.lower() for cls in type(exc).__mro__)
+
+
+async def _atomic_grant_purchase_credits(
+    user_id: str,
+    txn_doc_id: str,
+    txn_doc: dict,
+    credits_to_add: int,
+    *,
+    lock_store: Optional[dict] = None,
+    lookup_field: Optional[str] = None,
+    lookup_value: Optional[str] = None,
+    conflict_message: str = "Payment has already been claimed by another account.",
+    order_id_to_mark: Optional[str] = None,
+    order_payment_id: Optional[str] = None,
+) -> dict:
+    """Atomically grant purchased credits once per payment/token across concurrent callbacks."""
+    wallet_ref = await _resolve_wallet_ref(user_id)
+    txn_ref = db.collection("transactions").document(txn_doc_id)
+    order_ref = db.collection("payment_orders").document(order_id_to_mark) if order_id_to_mark else None
+    ts = txn_doc.get("created_at") or now().isoformat()
+
+    async def _find_fallback_existing():
+        snap = await txn_ref.get()
+        if snap.exists:
+            return snap.to_dict() or {}
+        if lookup_field and lookup_value:
+            async for _d in db.collection("transactions").where(
+                filter=firestore.FieldFilter(lookup_field, "==", lookup_value)
+            ).limit(1).stream():
+                return _d.to_dict() or {}
+        return None
+
+    def _compute_order_patch(o_snap, res_obj):
+        if o_snap is None:
+            return None
+        existing_txn = res_obj.get("existing") or {}
+        existing_oid = str(existing_txn.get("razorpay_order_id") or "").strip()
+        existing_pid = str(existing_txn.get("razorpay_payment_id") or "").strip()
+        effective_pid = order_payment_id or existing_pid
+        should_mark = not res_obj["already_processed"]
+        if not should_mark and (not existing_oid or existing_oid == order_id_to_mark) and o_snap.exists:
+            o_data = o_snap.to_dict() or {}
+            order_owner = o_data.get("user_id")
+            pid_missing = bool(effective_pid and o_data.get("razorpay_payment_id") != effective_pid)
+            if order_owner in (None, "", user_id) and (o_data.get("status") != "paid" or pid_missing):
+                should_mark = True
+        if not should_mark:
+            return None
+        patch_doc = {"status": "paid", "updated_at": ts}
+        if effective_pid:
+            patch_doc["razorpay_payment_id"] = effective_pid
+        return patch_doc
+
+    def _evaluate(txn_snap, wallet_snap, fallback_existing=None, order_snap=None):
+        existing = (txn_snap.to_dict() or {}) if txn_snap.exists else fallback_existing
+        if existing:
+            if existing.get("user_id") != user_id:
+                raise HTTPException(409, conflict_message)
+            if str(existing.get("status") or "").lower() in ("refunded", "revoked", "voided"):
+                raise HTTPException(409, "This purchase has been refunded or revoked.")
+            w_data = wallet_snap.to_dict() if wallet_snap.exists else None
+            return None, None, {
+                "already_processed": True,
+                "balance": int((w_data or {}).get("balance") or 0),
+                "existing": existing,
+            }
+        if order_snap is not None and order_snap.exists:
+            o_data = order_snap.to_dict() or {}
+            existing_opid = str(o_data.get("razorpay_payment_id") or "").strip()
+            if (
+                str(o_data.get("status") or "").lower() == "paid"
+                and existing_opid
+                and order_payment_id
+                and existing_opid != order_payment_id
+            ):
+                raise HTTPException(409, "Order has already been settled with another payment.")
+        w_data = wallet_snap.to_dict() if wallet_snap.exists else None
+        before_bal = int((w_data or {}).get("balance") or 0)
+        after_bal = before_bal + credits_to_add
+        wallet_payload = {
+            "id": (w_data or {}).get("id") or wallet_ref.id,
+            "user_id": user_id,
+            "balance": after_bal,
+            "total_used": int((w_data or {}).get("total_used") or 0),
+            "updated_at": ts,
+        }
+        full_txn = dict(txn_doc, balance_before=before_bal, balance_after=after_bal)
+        return wallet_payload, full_txn, {
+            "already_processed": False,
+            "balance": after_bal,
+            "existing": full_txn,
+        }
+
+    order_lock_ctx = (
+        _get_keyed_lock(lock_store, f"order:{order_id_to_mark}")
+        if (lock_store is not None and order_id_to_mark)
+        else nullcontext()
+    )
+    lock_ctx = _get_keyed_lock(lock_store, txn_doc_id) if lock_store is not None else nullcontext()
+    async with order_lock_ctx, lock_ctx:
+        fallback_existing = await _find_fallback_existing() if (lookup_field and lookup_value) else None
+        tx_factory = getattr(db, "transaction", None)
+        used_tx = False
+        order_marked_in_tx = False
+        result = None
+        if callable(tx_factory):
+            try:
+                @firestore.async_transactional
+                async def _txn_exec(tx):
+                    t_snap = await txn_ref.get(transaction=tx)
+                    w_snap = await wallet_ref.get(transaction=tx)
+                    o_snap = await order_ref.get(transaction=tx) if order_ref is not None else None
+                    w_payload, full_txn, res = _evaluate(
+                        t_snap, w_snap, fallback_existing=fallback_existing, order_snap=o_snap
+                    )
+                    o_patch = _compute_order_patch(o_snap, res) if order_ref is not None else None
+                    if w_payload is not None:
+                        tx.set(wallet_ref, w_payload, merge=True)
+                    if full_txn is not None:
+                        tx.create(txn_ref, full_txn)
+                    if o_patch is not None and order_ref is not None:
+                        tx.set(order_ref, o_patch, merge=True)
+                    return res, bool(o_patch)
+
+                result, order_marked_in_tx = await _txn_exec(tx_factory())
+                used_tx = True
+            except HTTPException:
+                raise
+            except (TypeError, AttributeError):
+                pass
+            except Exception as exc:
+                if not _is_already_exists_error(exc):
+                    raise
+                t_snap = await txn_ref.get()
+                w_snap = await wallet_ref.get()
+                _, _, result = _evaluate(t_snap, w_snap, fallback_existing=await _find_fallback_existing())
+                used_tx = True
+
+        if not used_tx:
+            t_snap = await txn_ref.get()
+            w_snap = await wallet_ref.get()
+            o_snap = await order_ref.get() if order_ref is not None else None
+            w_payload, full_txn, result = _evaluate(
+                t_snap, w_snap, fallback_existing=fallback_existing, order_snap=o_snap
+            )
+            if w_payload is not None:
+                await wallet_ref.set(w_payload, merge=True)
+            if full_txn is not None:
+                await txn_ref.set(full_txn)
+
+        u_snap = await db.collection("users").document(user_id).get()
+        if u_snap.exists:
+            u_data = u_snap.to_dict() or {}
+            if not result["already_processed"] or u_data.get("wallet_balance") != result["balance"]:
+                await db.collection("users").document(user_id).set(
+                    {"wallet_balance": result["balance"], "updated_at": ts}, merge=True
+                )
+                invalidate_user_session_cache(user_id)
+
+        if order_ref is not None and not order_marked_in_tx:
+            o_snap = await order_ref.get()
+            order_patch = _compute_order_patch(o_snap, result)
+            if order_patch:
+                await order_ref.set(order_patch, merge=True)
+
+        return result
+
+
 @api.post("/create-order")
-async def create_order_endpoint(req: CreateOrderReq, user: Optional[dict] = Depends(get_optional_user)):
+async def create_order_endpoint(req: CreateOrderReq, user: dict = Depends(get_user)):
     """Standard Razorpay order creation endpoint.
     
-    Validates amount >= 100 paise.
+    Requires authenticated user and valid active plan_id whose authoritative price matches req.amount.
     Calls POST https://api.razorpay.com/v1/orders.
     Returns: { order_id, amount, currency, key_id }.
     """
@@ -9680,18 +9892,33 @@ async def create_order_endpoint(req: CreateOrderReq, user: Optional[dict] = Depe
     if req.amount < 100:
         raise HTTPException(400, "Amount must be at least 100 paise (1 INR).")
 
+    currency = (req.currency or "INR").strip().upper()
+    if currency != "INR":
+        raise HTTPException(400, "Only INR currency is supported.")
+
+    plan_id = (req.plan_id or "").strip()
+    if not plan_id:
+        raise HTTPException(400, "plan_id is required")
+    plan = await _get_plan(plan_id)
+    if not plan or plan.get("active") is False:
+        raise HTTPException(404, "Plan not found or inactive")
+
+    expected_paise = int(round(float(plan["price"]) * 100))
+    if int(req.amount) != expected_paise:
+        raise HTTPException(400, "Order amount does not match selected plan")
+
     receipt = req.receipt or f"nsp_{uuid.uuid4().hex[:16]}"
-    currency = (req.currency or "INR").upper()
-    rz = await _razorpay_create_order(req.amount, receipt, currency=currency, notes=req.notes)
+    rz = await _razorpay_create_order(expected_paise, receipt, currency=currency, notes=req.notes)
 
     if db is not None:
         order_doc = {
             "id": rz["id"],
             "receipt": receipt,
-            "user_id": user["id"] if user else None,
-            "plan_id": req.plan_id,
-            "amount": rz.get("amount", req.amount),
-            "amount_paise": rz.get("amount", req.amount),
+            "user_id": user["id"],
+            "plan_id": plan["id"],
+            "plan_name": plan["name"],
+            "amount": expected_paise,
+            "amount_paise": expected_paise,
             "currency": currency,
             "status": "created",
             "created_at": now().isoformat(),
@@ -9700,7 +9927,7 @@ async def create_order_endpoint(req: CreateOrderReq, user: Optional[dict] = Depe
 
     return {
         "order_id": rz["id"],
-        "amount": rz.get("amount", req.amount),
+        "amount": expected_paise,
         "currency": currency,
         "key_id": RAZORPAY_KEY_ID,
     }
@@ -9777,81 +10004,52 @@ async def razorpay_verify(req: RazorpayVerifyReq, user=Depends(get_user)):
     if not plan or plan.get("active") is False:
         raise HTTPException(404, "Plan not found or inactive")
 
+    order_err = _validate_razorpay_order_for_plan(order, plan)
+    if order_err:
+        raise HTTPException(400, order_err)
+
+    existing_order_pid = str(order.get("razorpay_payment_id") or "").strip()
+    if str(order.get("status") or "").lower() == "paid" and existing_order_pid and existing_order_pid != req.payment_id:
+        raise HTTPException(409, "Order has already been settled with another payment.")
+
     # Deterministic Idempotency: doc_id derived directly from razorpay_payment_id
     txn_doc_id = f"rp_{req.payment_id}"
-
-    # Check deterministic doc_id first, then query fallback
-    existing = None
-    _txn_snap = await db.collection("transactions").document(txn_doc_id).get()
-    if _txn_snap.exists:
-        existing = _txn_snap.to_dict()
-    else:
-        async for _d in db.collection("transactions").where(filter=firestore.FieldFilter("razorpay_payment_id", "==", req.payment_id)).limit(1).stream():
-            existing = _d.to_dict()
-            break
-
-    if existing:
-        _snap = await db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).limit(1).get()
-        w = _snap[0].to_dict() if _snap else None
-        return {
-            "success": True,
-            "already_processed": True,
-            "transaction_id": existing.get("id", txn_doc_id),
-            "balance": (w or {}).get("balance", 0),
-        }
-
-    wallet_doc = None
-    async for _d in db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).limit(1).stream():
-        wallet_doc = _d
-        break
-    if wallet_doc:
-        await wallet_doc.reference.update({
-            "balance": firestore.Increment(plan["credits"]),
-            "updated_at": now().isoformat()
-        })
-    else:
-        await db.collection("wallets").document(str(uuid.uuid4())).set({
-            "user_id": user["id"],
-            "balance": plan["credits"],
-            "total_used": 0,
-            "updated_at": now().isoformat()
-        })
-    try:
-        _doc = {
-            "id": txn_doc_id,
-            "user_id": user["id"],
-            "plan_id": plan["id"],
-            "plan_name": plan["name"],
-            "amount": plan["price"],
-            "credits": plan["credits"],
-            "status": "success",
-            "provider": "razorpay",
-            "razorpay_order_id": req.order_id,
-            "razorpay_payment_id": req.payment_id,
-            "created_at": now().isoformat(),
-        }
-        await db.collection('transactions').document(txn_doc_id).set(_doc)
-    except Exception as exc:
-        # Insert failed (e.g. duplicate payment_id race) — roll back
-        logger.error(f"Transaction insert failed for {txn_doc_id}: {exc}")
-        wallet_doc = None
-        async for _d in db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).limit(1).stream():
-            wallet_doc = _d
-            break
-        if wallet_doc:
-            await wallet_doc.reference.update({
-                "balance": firestore.Increment(-plan["credits"])
-            })
-        raise HTTPException(409, "Payment already processed")
-    await db.collection("payment_orders").document(req.order_id).set({
-        "status": "paid",
+    ts = now().isoformat()
+    credits_to_grant = int(plan["credits"])
+    txn_doc = {
+        "id": txn_doc_id,
+        "user_id": user["id"],
+        "type": "purchase",
+        "plan_id": plan["id"],
+        "plan_name": plan["name"],
+        "amount": plan["price"],
+        "currency": "INR",
+        "credits": credits_to_grant,
+        "status": "success",
+        "provider": "razorpay",
+        "razorpay_order_id": req.order_id,
         "razorpay_payment_id": req.payment_id,
-        "updated_at": now().isoformat()
-    }, merge=True)
-    _snap = await db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).limit(1).get()
-    w = _snap[0].to_dict() if _snap else None
-    return {"success": True, "already_processed": False, "transaction_id": txn_doc_id,
-            "balance": w.get("balance", 0) if w else plan["credits"]}
+        "description": f"{plan['name']} ({credits_to_grant} credits) — Razorpay",
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    grant_res = await _atomic_grant_purchase_credits(
+        user["id"],
+        txn_doc_id,
+        txn_doc,
+        credits_to_grant,
+        lock_store=_RAZORPAY_LOCKS,
+        lookup_field="razorpay_payment_id",
+        lookup_value=req.payment_id,
+        order_id_to_mark=req.order_id,
+        order_payment_id=req.payment_id,
+    )
+    return {
+        "success": True,
+        "already_processed": bool(grant_res["already_processed"]),
+        "transaction_id": grant_res["existing"].get("id", txn_doc_id),
+        "balance": grant_res["balance"],
+    }
 
 
 @api.post("/verify-payment")
@@ -9889,105 +10087,69 @@ async def verify_payment_endpoint(req: VerifyPaymentReq, user: dict = Depends(ge
 
     if not order:
         raise HTTPException(404, "Order not found")
-    if order.get("user_id") and order.get("user_id") != user["id"]:
+    if order.get("user_id") != user["id"]:
         raise HTTPException(403, "Order belongs to another user")
 
     order_plan_id = order.get("plan_id")
-    if req.plan_id and order_plan_id and req.plan_id != order_plan_id:
+    if not order_plan_id:
+        raise HTTPException(400, "Order is missing plan reference")
+    if req.plan_id and req.plan_id != order_plan_id:
         raise HTTPException(400, "Requested plan does not match order plan")
-    plan_id = order_plan_id or req.plan_id
-    if not plan_id:
-        raise HTTPException(400, "No plan associated with order")
 
-    plan = await _get_plan(plan_id)
+    plan = await _get_plan(order_plan_id)
     if not plan or plan.get("active") is False:
         raise HTTPException(404, "Plan not found or inactive")
 
+    order_err = _validate_razorpay_order_for_plan(order, plan)
+    if order_err:
+        raise HTTPException(400, order_err)
+
+    existing_order_pid = str(order.get("razorpay_payment_id") or "").strip()
+    if str(order.get("status") or "").lower() == "paid" and existing_order_pid and existing_order_pid != payment_id:
+        raise HTTPException(409, "Order has already been settled with another payment.")
+
     txn_doc_id = f"rp_{payment_id}"
-    existing = None
-    if db is not None:
-        _txn_snap = await db.collection("transactions").document(txn_doc_id).get()
-        if _txn_snap.exists:
-            existing = _txn_snap.to_dict()
-        else:
-            async for _d in db.collection("transactions").where(filter=firestore.FieldFilter("razorpay_payment_id", "==", payment_id)).limit(1).stream():
-                existing = _d.to_dict()
-                break
-
-    if existing:
-        _snap_w = await db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).limit(1).get()
-        w = _snap_w[0].to_dict() if _snap_w else None
-        return {
-            "success": True,
-            "status": "success",
-            "verified": True,
-            "already_processed": True,
-            "message": "Payment already processed",
-            "order_id": order_id,
-            "payment_id": payment_id,
-            "balance": (w or {}).get("balance", 0),
-        }
-
-    wallet_doc = None
-    async for _d in db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).limit(1).stream():
-        wallet_doc = _d
-        break
-    if wallet_doc:
-        await wallet_doc.reference.update({
-            "balance": firestore.Increment(plan["credits"]),
-            "updated_at": now().isoformat()
-        })
-    else:
-        await db.collection("wallets").document(str(uuid.uuid4())).set({
-            "user_id": user["id"],
-            "balance": plan["credits"],
-            "total_used": 0,
-            "updated_at": now().isoformat()
-        })
-
-    try:
-        await db.collection("transactions").document(txn_doc_id).set({
-            "id": txn_doc_id,
-            "user_id": user["id"],
-            "plan_id": plan["id"],
-            "plan_name": plan["name"],
-            "amount": plan["price"],
-            "credits": plan["credits"],
-            "status": "success",
-            "provider": "razorpay",
-            "razorpay_order_id": order_id,
-            "razorpay_payment_id": payment_id,
-            "created_at": now().isoformat(),
-        })
-    except Exception as exc:
-        logger.error(f"Transaction write error in verify-payment: {exc}")
-        wallet_doc = None
-        async for _d in db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).limit(1).stream():
-            wallet_doc = _d
-            break
-        if wallet_doc:
-            await wallet_doc.reference.update({
-                "balance": firestore.Increment(-plan["credits"])
-            })
-        raise HTTPException(409, "Payment already processed")
-
-    await db.collection("payment_orders").document(order_id).set({
-        "status": "paid",
+    ts = now().isoformat()
+    credits_to_grant = int(plan["credits"])
+    txn_doc = {
+        "id": txn_doc_id,
+        "user_id": user["id"],
+        "type": "purchase",
+        "plan_id": plan["id"],
+        "plan_name": plan["name"],
+        "amount": plan["price"],
+        "currency": "INR",
+        "credits": credits_to_grant,
+        "status": "success",
+        "provider": "razorpay",
+        "razorpay_order_id": order_id,
         "razorpay_payment_id": payment_id,
-        "updated_at": now().isoformat(),
-    }, merge=True)
-
-    _snap_w = await db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", user["id"])).limit(1).get()
-    w = _snap_w[0].to_dict() if _snap_w else None
+        "description": f"{plan['name']} ({credits_to_grant} credits) — Razorpay",
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    grant_res = await _atomic_grant_purchase_credits(
+        user["id"],
+        txn_doc_id,
+        txn_doc,
+        credits_to_grant,
+        lock_store=_RAZORPAY_LOCKS,
+        lookup_field="razorpay_payment_id",
+        lookup_value=payment_id,
+        order_id_to_mark=order_id,
+        order_payment_id=payment_id,
+    )
+    already = bool(grant_res["already_processed"])
     return {
         "success": True,
         "status": "success",
         "verified": True,
-        "already_processed": False,
-        "message": "Payment verified successfully",
+        "already_processed": already,
+        "message": "Payment already processed" if already else "Payment verified successfully",
         "order_id": order_id,
         "payment_id": payment_id,
-        "balance": (w or {}).get("balance", plan["credits"]),
+        "transaction_id": grant_res["existing"].get("id", txn_doc_id),
+        "balance": grant_res["balance"],
     }
 
 
@@ -10019,25 +10181,17 @@ async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(
     if event != "payment.captured":
         return {"success": True, "handled": False}
 
-    entity = (data.get("payload") or {}).get("payment") or {}
+    raw_payment = (data.get("payload") or {}).get("payment") or {}
+    entity = raw_payment.get("entity") if isinstance(raw_payment.get("entity"), dict) else raw_payment
     payment_id = entity.get("id")
     order_id = entity.get("order_id")
     if not payment_id or not order_id:
         return {"success": True, "handled": False}
+    if entity.get("status") and str(entity.get("status")).strip().lower() != "captured":
+        return {"success": True, "handled": False}
 
     # Idempotent grant via deterministic document ID — never credit the same payment twice.
     txn_doc_id = f"rp_{payment_id}"
-    _txn_snap = await db.collection("transactions").document(txn_doc_id).get()
-    if _txn_snap.exists:
-        return {"success": True, "handled": True, "already_processed": True}
-
-    existing = None
-    async for _d in db.collection("transactions").where(filter=firestore.FieldFilter("razorpay_payment_id", "==", payment_id)).limit(1).stream():
-        existing = _d.to_dict()
-        break
-    if existing:
-        return {"success": True, "handled": True, "already_processed": True}
-
     _snap = await db.collection("payment_orders").document(order_id).get()
     order = _snap.to_dict() if _snap.exists else None
     if not order:
@@ -10046,55 +10200,68 @@ async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(
         logger.warning(f"[RAZORPAY] captured payment {payment_id} for unknown order {order_id}")
         return {"success": True, "handled": False}
 
-    plan = await _get_plan(order.get("plan_id") or "")
-    if not plan:
-        logger.warning(f"[RAZORPAY] captured payment {payment_id} for missing plan")
+    order_user_id = order.get("user_id")
+    if not order_user_id:
+        logger.warning(f"[RAZORPAY] captured payment {payment_id} for order {order_id} with no user_id")
         return {"success": True, "handled": False}
 
-    wallet_doc = None
-    async for _d in db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", order["user_id"])).limit(1).stream():
-        wallet_doc = _d
-        break
-    if wallet_doc:
-        await wallet_doc.reference.update({
-            "balance": firestore.Increment(plan["credits"]),
-            "updated_at": now().isoformat()
-        })
-    else:
-        await db.collection("wallets").document(str(uuid.uuid4())).set({
-            "user_id": order["user_id"],
-            "balance": plan["credits"],
-            "total_used": 0,
-            "updated_at": now().isoformat()
-        })
+    plan = await _get_plan(order.get("plan_id") or "")
+    if not plan or plan.get("active") is False:
+        logger.warning(f"[RAZORPAY] captured payment {payment_id} for missing or inactive plan")
+        return {"success": True, "handled": False}
+
+    order_err = _validate_razorpay_order_for_plan(order, plan, entity=entity)
+    if order_err:
+        logger.warning(f"[RAZORPAY] captured payment {payment_id} rejected for order {order_id}: {order_err}")
+        return {"success": True, "handled": False}
+
+    existing_order_pid = str(order.get("razorpay_payment_id") or "").strip()
+    if str(order.get("status") or "").lower() == "paid" and existing_order_pid and existing_order_pid != payment_id:
+        logger.warning(f"[RAZORPAY] order {order_id} already settled with another payment; ignoring {payment_id}")
+        return {"success": True, "handled": False}
+
+    ts = now().isoformat()
+    credits_to_grant = int(plan["credits"])
+    txn_doc = {
+        "id": txn_doc_id,
+        "user_id": order_user_id,
+        "type": "purchase",
+        "plan_id": plan["id"],
+        "plan_name": plan["name"],
+        "amount": plan["price"],
+        "currency": "INR",
+        "credits": credits_to_grant,
+        "status": "success",
+        "provider": "razorpay",
+        "razorpay_order_id": order_id,
+        "razorpay_payment_id": payment_id,
+        "description": f"{plan['name']} ({credits_to_grant} credits) — Razorpay",
+        "created_at": ts,
+        "updated_at": ts,
+    }
     try:
-        _doc = {
-            "id": txn_doc_id,
-            "user_id": order["user_id"],
-            "plan_id": plan["id"],
-            "plan_name": plan["name"],
-            "amount": plan["price"],
-            "credits": plan["credits"],
-            "status": "success",
-            "provider": "razorpay",
-            "razorpay_order_id": order_id,
-            "razorpay_payment_id": payment_id,
-            "created_at": now().isoformat(),
-        }
-        await db.collection('transactions').document(txn_doc_id).set(_doc)
-    except Exception as exc:
-        logger.error(f"Transaction write error in webhook: {exc}")
-        wallet_doc = None
-        async for _d in db.collection("wallets").where(filter=firestore.FieldFilter("user_id", "==", order["user_id"])).limit(1).stream():
-            wallet_doc = _d
-            break
-        if wallet_doc:
-            await wallet_doc.reference.update({
-                "balance": firestore.Increment(-plan["credits"])
-            })
-        raise HTTPException(409, "Payment already processed")
-    await db.collection("payment_orders").document(order_id).set({"status": "paid", "razorpay_payment_id": payment_id, "updated_at": now().isoformat()}, merge=True)
-    return {"success": True, "handled": True}
+        grant_res = await _atomic_grant_purchase_credits(
+            order_user_id,
+            txn_doc_id,
+            txn_doc,
+            credits_to_grant,
+            lock_store=_RAZORPAY_LOCKS,
+            lookup_field="razorpay_payment_id",
+            lookup_value=payment_id,
+            order_id_to_mark=order_id,
+            order_payment_id=payment_id,
+        )
+    except HTTPException as exc:
+        if exc.status_code == 409:
+            logger.warning(f"[RAZORPAY] webhook conflict for order={order_id} payment={payment_id}: {exc.detail}")
+            return {"success": True, "handled": False}
+        raise
+    return {
+        "success": True,
+        "handled": True,
+        "already_processed": bool(grant_res["already_processed"]),
+        "balance": grant_res["balance"],
+    }
 
 
 # ============================================================
@@ -10268,84 +10435,23 @@ async def _resolve_wallet_ref(user_id: str):
     return existing_wallet_ref or db.collection("wallets").document(user_id)
 
 
-async def _atomic_google_play_grant(user_id: str, txn_doc_id: str, txn_doc: dict, credits_to_add: int) -> dict:
+async def _atomic_google_play_grant(
+    user_id: str,
+    txn_doc_id: str,
+    txn_doc: dict,
+    credits_to_add: int,
+    *,
+    acquire_lock: bool = True,
+) -> dict:
     """Atomically grant credits and record Google Play transaction exactly once."""
-    wallet_ref = await _resolve_wallet_ref(user_id)
-    txn_ref = db.collection("transactions").document(txn_doc_id)
-    ts = txn_doc.get("created_at") or now().isoformat()
-
-    def _evaluate(txn_snap, wallet_snap):
-        if txn_snap.exists:
-            existing = txn_snap.to_dict() or {}
-            if existing.get("user_id") != user_id:
-                raise HTTPException(409, "Purchase token has already been claimed by another account.")
-            if str(existing.get("status") or "").lower() in ("refunded", "revoked", "voided"):
-                raise HTTPException(409, "This purchase has been refunded or revoked.")
-            w_data = wallet_snap.to_dict() if wallet_snap.exists else None
-            return None, None, {
-                "already_processed": True,
-                "balance": int((w_data or {}).get("balance") or 0),
-                "existing": existing,
-            }
-        w_data = wallet_snap.to_dict() if wallet_snap.exists else None
-        before_bal = int((w_data or {}).get("balance") or 0)
-        after_bal = before_bal + credits_to_add
-        wallet_payload = {
-            "id": (w_data or {}).get("id") or wallet_ref.id,
-            "user_id": user_id,
-            "balance": after_bal,
-            "total_used": int((w_data or {}).get("total_used") or 0),
-            "updated_at": ts,
-        }
-        full_txn = dict(txn_doc, balance_before=before_bal, balance_after=after_bal)
-        return wallet_payload, full_txn, {
-            "already_processed": False,
-            "balance": after_bal,
-            "existing": full_txn,
-        }
-
-    tx_factory = getattr(db, "transaction", None)
-    if callable(tx_factory):
-        try:
-            @firestore.async_transactional
-            async def _txn_exec(tx):
-                t_snap = await txn_ref.get(transaction=tx)
-                w_snap = await wallet_ref.get(transaction=tx)
-                w_payload, full_txn, res = _evaluate(t_snap, w_snap)
-                if w_payload is not None:
-                    tx.set(wallet_ref, w_payload, merge=True)
-                if full_txn is not None:
-                    tx.create(txn_ref, full_txn)
-                return res
-
-            result = await _txn_exec(tx_factory())
-            if not result["already_processed"]:
-                u_snap = await db.collection("users").document(user_id).get()
-                if u_snap.exists:
-                    await db.collection("users").document(user_id).set(
-                        {"wallet_balance": result["balance"], "updated_at": ts}, merge=True
-                    )
-            return result
-        except HTTPException:
-            raise
-        except (TypeError, AttributeError):
-            pass
-
-    async with _get_keyed_lock(_GOOGLE_PLAY_LOCKS, f"wallet:{user_id}"):
-        t_snap = await txn_ref.get()
-        w_snap = await wallet_ref.get()
-        w_payload, full_txn, result = _evaluate(t_snap, w_snap)
-        if w_payload is not None:
-            await wallet_ref.set(w_payload, merge=True)
-        if full_txn is not None:
-            await txn_ref.set(full_txn)
-        if not result["already_processed"]:
-            u_snap = await db.collection("users").document(user_id).get()
-            if u_snap.exists:
-                await db.collection("users").document(user_id).set(
-                    {"wallet_balance": result["balance"], "updated_at": ts}, merge=True
-                )
-        return result
+    return await _atomic_grant_purchase_credits(
+        user_id,
+        txn_doc_id,
+        txn_doc,
+        credits_to_add,
+        lock_store=_GOOGLE_PLAY_LOCKS if acquire_lock else None,
+        conflict_message="Purchase token has already been claimed by another account.",
+    )
 
 
 async def _reverse_google_play_purchase(
@@ -10654,7 +10760,7 @@ async def google_play_verify(req: GooglePlayVerifyReq, user=Depends(get_user)):
             "updated_at": ts,
         }
         grant_res = await _atomic_google_play_grant(
-            user["id"], txn_doc_id, txn_payload, credits_to_grant
+            user["id"], txn_doc_id, txn_payload, credits_to_grant, acquire_lock=False
         )
         # Consume ONLY after atomic verification & credit grant succeeded
         consumption_state = int(play_data.get("consumptionState", 0) or 0)
@@ -16017,7 +16123,7 @@ app.include_router(api)
 app.include_router(admin_api)
 
 @app.post("/create-order")
-async def root_create_order(req: CreateOrderReq, user: Optional[dict] = Depends(get_optional_user)):
+async def root_create_order(req: CreateOrderReq, user: dict = Depends(get_user)):
     return await create_order_endpoint(req, user)
 
 @app.post("/verify-payment")

@@ -48,6 +48,16 @@ export const DEFAULT_PLANS: CatalogPlan[] = [
 
 export const REMOVED_PLAN_IDS = new Set(["plan_999"]);
 
+export const CREDIT_PURCHASE_INFO_TITLE = {
+  en: "Credit Purchase Information",
+  gu: "ક્રેડિટ ખરીદીની માહિતી",
+} as const;
+
+export const CREDIT_PURCHASE_INFO_MESSAGE = {
+  en: "To purchase credits, visit our website at nyaysetupro.in. Log in using your existing account ID and password, purchase credits on the website, and then use those credits in the Nyaay Setu Pro app by logging in with the same account.",
+  gu: "ક્રેડિટ ખરીદવા માટે અમારી વેબસાઇટ nyaysetupro.in ની મુલાકાત લો. તમારા હાલના ID અને Password વડે Login કરો અને વેબસાઇટ પર ક્રેડિટ ખરીદો. ત્યારબાદ એ જ એકાઉન્ટથી Nyaay Setu Pro એપમાં Login કરીને તમારા ક્રેડિટનો ઉપયોગ કરી શકો છો.",
+} as const;
+
 export function filterAllowedPlans<T extends { id?: string; active?: boolean }>(plans: T[]): T[] {
   return (Array.isArray(plans) ? plans : []).filter(
     (p) => p && !REMOVED_PLAN_IDS.has(String(p.id || ""))

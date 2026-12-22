@@ -224,11 +224,12 @@ export default function Home() {
 
   // ------------------------- DESKTOP -------------------------
   if (isDesktop) {
+    const isWeb = Platform.OS === "web";
     const quickActions = [
       { key: "create-case", label: t("createCaseBtn"), icon: "add-circle", href: "/case/new" as const, tone: "#C5A059" },
       { key: "browse-templates", label: t("browseTemplates"), icon: "document-text", href: "/(tabs)/templates" as const, tone: "#0B1B3D" },
       { key: "view-cases", label: t("viewCases"), icon: "folder-open", href: "/(tabs)/cases" as const, tone: "#112240" },
-      { key: "plans-wallet", label: t("tabPlansWallet"), icon: "diamond", href: "/(tabs)/subscription" as const, tone: "#7A1C1C" },
+      { key: "plans-wallet", label: isWeb ? t("tabPlansWallet") : ui("Credit Wallet", "ક્રેડિટ વૉલેટ"), icon: isWeb ? "diamond" : "wallet", href: "/(tabs)/subscription" as const, tone: "#7A1C1C" },
     ];
 
     return (

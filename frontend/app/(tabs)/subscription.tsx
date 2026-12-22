@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -13,9 +13,15 @@ import { useResponsive } from "@/src/hooks/useResponsive";
 import { DesktopPage } from "@/src/components/DesktopPage";
 import { safeBack } from "@/src/utils/navigation";
 import { useAuth } from "@/src/context/AuthContext";
-import { filterAllowedPlans, getCachedPlans, setCachedPlans, getCachedWallet, setCachedWallet } from "@/src/constants/plans";
-import { resolveAndroidPlanDisplay } from "@/src/constants/playProducts";
-import { usePlayBilling } from "@/src/services/playBilling";
+import {
+  CREDIT_PURCHASE_INFO_MESSAGE,
+  CREDIT_PURCHASE_INFO_TITLE,
+  filterAllowedPlans,
+  getCachedPlans,
+  getCachedWallet,
+  setCachedPlans,
+  setCachedWallet,
+} from "@/src/constants/plans";
 import {
   buyPlanWithWebRazorpay,
   isWebRazorpayEnabled,
@@ -24,46 +30,55 @@ import {
 
 export default function Subscription() {
   const { colors, isDark } = useTheme();
-  const { appLang, t, ui } = useAppLanguage();
+  const { t, ui } = useAppLanguage();
   const { isDesktop } = useResponsive();
   const insets = useSafeAreaInsets();
   const { user, refresh: refreshAuth } = useAuth();
-  const isAndroid = Platform.OS === "android";
+  const isWeb = Platform.OS === "web";
 
   // Instant render from cache — 0ms blank delay
-  const [plans, setPlans] = useState<any[]>(() => getCachedPlans());
+  const [plans, setPlans] = useState<any[]>(() => (isWeb ? getCachedPlans() : []));
   const [wallet, setWallet] = useState(() => getCachedWallet() || {
     balance: user?.wallet_balance ?? 0,
     total_used: user?.total_credits_used ?? 0,
   });
   const [buying, setBuying] = useState<string | null>(null);
-  const playBilling = usePlayBilling(isAndroid);
+  const [refreshingWallet, setRefreshingWallet] = useState(false);
+  const [paymentStatus, setPaymentStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // Sync wallet display when Play purchase recovery completes in background
+  // Sync wallet display when AuthContext updates balance (e.g. foreground resume on Android)
   useEffect(() => {
-    if (isAndroid && typeof playBilling.lastVerifiedBalance === "number") {
-      setWallet((prev) => ({ ...prev, balance: playBilling.lastVerifiedBalance! }));
+    if (typeof user?.wallet_balance === "number") {
+      setWallet((prev) => ({
+        balance: user.wallet_balance!,
+        total_used: user.total_credits_used ?? prev.total_used,
+      }));
     }
-  }, [isAndroid, playBilling.lastVerifiedBalance]);
+  }, [user?.wallet_balance, user?.total_credits_used]);
 
   // Proactively prefetch Razorpay Checkout script only on web
   useEffect(() => {
-    if (Platform.OS === "web") {
+    if (isWeb) {
       preloadWebRazorpay();
     }
-  }, []);
+  }, [isWeb]);
 
   const isUnlimited = Boolean(user?.unlimited_access || user?.is_owner || user?.is_partner || (wallet as any)?.unlimited || (wallet as any)?.unlimited_access);
+
+  const loadWalletAndPlans = useCallback(async () => {
+    const [p, w] = await Promise.all([
+      isWeb ? api.plans().catch(() => getCachedPlans()) : Promise.resolve([]),
+      api.wallet().catch(() => getCachedWallet() || { balance: user?.wallet_balance ?? 0, total_used: user?.total_credits_used ?? 0 }),
+    ]);
+    return { p, w };
+  }, [isWeb, user?.total_credits_used, user?.wallet_balance]);
 
   useFocusEffect(useCallback(() => {
     let active = true;
     (async () => {
       try {
-        const [p, w] = await Promise.all([
-          api.plans().catch(() => getCachedPlans()),
-          api.wallet().catch(() => getCachedWallet() || { balance: user?.wallet_balance ?? 0, total_used: user?.total_credits_used ?? 0 }),
-        ]);
-        if (active && Array.isArray(p) && p.length > 0) {
+        const { p, w } = await loadWalletAndPlans();
+        if (isWeb && active && Array.isArray(p) && p.length > 0) {
           const filtered = filterAllowedPlans(p);
           if (filtered.length > 0) {
             setPlans(filtered);
@@ -81,66 +96,59 @@ export default function Subscription() {
     return () => {
       active = false;
     };
-  }, [user?.wallet_balance]));
+  }, [isWeb, loadWalletAndPlans]));
+
+  const refreshWalletBalance = async () => {
+    if (refreshingWallet) return;
+    setRefreshingWallet(true);
+    setPaymentStatus(null);
+    try {
+      const [w] = await Promise.all([api.wallet(), refreshAuth().catch(() => undefined)]);
+      if (w && typeof w === "object") {
+        setWallet(w);
+        setCachedWallet(w);
+      }
+      setPaymentStatus({
+        type: "success",
+        text: ui("Credit balance refreshed from server.", "સર્વર પરથી ક્રેડિટ બેલેન્સ અપડેટ થયું છે."),
+      });
+    } catch (e: any) {
+      setPaymentStatus({
+        type: "error",
+        text: e?.message || ui("Could not refresh balance.", "બેલેન્સ રિફ્રેશ થઈ શક્યું નથી."),
+      });
+    } finally {
+      setRefreshingWallet(false);
+    }
+  };
 
   const buy = async (id: string) => {
-    if (buying !== null || playBilling.buyingPlanId !== null) return;
+    if (!isWeb) return;
+    if (buying !== null) return;
     setBuying(id);
+    setPaymentStatus(null);
     try {
-      if (isAndroid) {
-        const outcome = await playBilling.purchasePlan(id, user?.id || "");
-        if (outcome.cancelled) return;
-        if (outcome.pending) {
-          Alert.alert(
-            ui("Payment Pending", "ચુકવણી બાકી છે"),
-            ui(
-              "Your Google Play payment is pending confirmation. Credits will be added automatically once payment succeeds.",
-              "તમારું Google Play પેમેન્ટ કન્ફર્મ થવાની પ્રક્રિયામાં છે. ચુકવણી પૂર્ણ થતાં ક્રેડિટ્સ આપોઆપ ઉમેરાશે."
-            )
-          );
-          return;
-        }
-        const nextBalance =
-          typeof outcome.balance === "number" ? outcome.balance : wallet.balance;
-        setWallet({ balance: nextBalance, total_used: wallet.total_used });
-        setCachedWallet({ balance: nextBalance, total_used: wallet.total_used });
-        void refreshAuth().catch(() => {});
-        Alert.alert(
-          ui("Payment Successful", "ચુકવણી સફળ"),
-          ui(
-            `Credits added to your wallet. New balance: ${nextBalance} templates.`,
-            `તમારા વૉલેટમાં ક્રેડિટ્સ ઉમેરાઈ ગઈ છે. નવું બેલેન્સ: ${nextBalance} અરજીઓ.`
-          )
-        );
-        return;
-      }
-
-      if (Platform.OS !== "web") {
-        throw new Error(
-          ui(
-            "In-app purchases on this device require Android Google Play or the NyaySetu Pro website.",
-            "આ ડિવાઇસ પર ખરીદી માટે Android Google Play અથવા વેબસાઇટનો ઉપયોગ કરો."
-          )
-        );
-      }
-
       const res = isWebRazorpayEnabled()
         ? await buyPlanWithWebRazorpay(id, user)
         : await api.purchase(id);
-      setWallet({ balance: res.balance, total_used: wallet.total_used });
-      setCachedWallet({ balance: res.balance, total_used: wallet.total_used });
+      const nextBalance = typeof res?.balance === "number" ? res.balance : wallet.balance;
+      setWallet({ balance: nextBalance, total_used: wallet.total_used });
+      setCachedWallet({ balance: nextBalance, total_used: wallet.total_used });
+      void refreshAuth().catch(() => {});
       const okMsg = ui(
-        `Credits added to your wallet. New balance: ${res.balance} templates.`,
-        `તમારા વૉલેટમાં ક્રેડિટ્સ ઉમેરાઈ ગઈ છે. નવું બેલેન્સ: ${res.balance} અરજીઓ.`
+        `Credits added to your wallet. New balance: ${nextBalance} credits.`,
+        `તમારા વૉલેટમાં ક્રેડિટ્સ ઉમેરાઈ ગઈ છે. નવું બેલેન્સ: ${nextBalance} ક્રેડિટ્સ.`
       );
-      if (Platform.OS === "web" && typeof window !== "undefined") {
+      setPaymentStatus({ type: "success", text: okMsg });
+      if (typeof window !== "undefined" && typeof window.alert === "function") {
         window.alert(`${ui("Payment Successful", "ચુકવણી સફળ")} — ${okMsg}`);
       } else {
         Alert.alert(ui("Payment Successful", "ચુકવણી સફળ"), okMsg);
       }
     } catch (e: any) {
       const failMsg = e?.message || ui("Payment could not be completed", "ચુકવણી પૂર્ણ થઈ શકી નથી");
-      if (Platform.OS === "web" && typeof window !== "undefined") {
+      setPaymentStatus({ type: "error", text: failMsg });
+      if (typeof window !== "undefined" && typeof window.alert === "function") {
         window.alert(failMsg);
       } else {
         Alert.alert(ui("Payment Failed", "ચુકવણી નિષ્ફળ"), failMsg);
@@ -150,23 +158,169 @@ export default function Subscription() {
     }
   };
 
+  // ------------------------- ANDROID / MOBILE CONSUMPTION-ONLY -------------------------
+  if (!isWeb) {
+    const heroStats = (
+      <View style={styles.heroStats}>
+        <View style={styles.heroStat}>
+          <Text style={styles.heroStatVal}>{wallet.total_used}</Text>
+          <Text style={styles.heroStatLbl}>{ui("Used", "વપરાયેલ")}</Text>
+        </View>
+        <View style={styles.heroDivider} />
+        <View style={styles.heroStat}>
+          <Text style={styles.heroStatVal}>{ui("1 Credit", "૧ ક્રેડિટ")}</Text>
+          <Text style={styles.heroStatLbl}>{ui("Per Template", "પ્રતિ અરજી")}</Text>
+        </View>
+      </View>
+    );
+
+    const body = (
+      <>
+        <LinearGradient
+          colors={isDark ? ["#0B1B3D", "#061024"] : ["#0B1B3D", "#112240"]}
+          style={isDesktop ? styles.dHero : styles.hero}
+        >
+          <View style={isDesktop ? { flex: 1 } : { alignItems: "center" }}>
+            <Text style={styles.heroLabel}>
+              {isUnlimited
+                ? (user?.is_owner ? ui("OWNER UNLIMITED ACCESS", "માલિક અમર્યાદિત ઍક્સેસ") : ui("PARTNER UNLIMITED ACCESS", "પાર્ટનર અમર્યાદિત ઍક્સેસ"))
+                : ui("YOUR WALLET", "તમારું વૉલેટ")}
+            </Text>
+            <Text style={styles.heroBalance}>{isUnlimited ? t("unlimited") : wallet.balance}</Text>
+            <Text style={styles.heroSub}>
+              {isUnlimited ? ui("Templates Access Active", "અરજીઓનો ઍક્સેસ સક્રિય") : ui("Credits Remaining", "ક્રેડિટ્સ બાકી")}
+            </Text>
+          </View>
+          {isDesktop ? <View style={styles.dHeroStats}>{heroStats}</View> : heroStats}
+        </LinearGradient>
+
+        <View style={{ paddingHorizontal: isDesktop ? 0 : Spacing.lg, gap: Spacing.md }}>
+          {paymentStatus ? (
+            <View
+              testID="wallet-status-banner"
+              style={[
+                styles.statusBanner,
+                {
+                  backgroundColor: paymentStatus.type === "success" ? "rgba(16,185,129,0.12)" : "rgba(239,68,68,0.12)",
+                  borderColor: paymentStatus.type === "success" ? "#10B981" : "#EF4444",
+                },
+              ]}
+            >
+              <Ionicons
+                name={paymentStatus.type === "success" ? "checkmark-circle" : "alert-circle"}
+                size={18}
+                color={paymentStatus.type === "success" ? "#10B981" : "#EF4444"}
+              />
+              <Text style={{ flex: 1, marginLeft: Spacing.sm, color: colors.onSurface, fontSize: 13, fontWeight: "600" }}>
+                {paymentStatus.text}
+              </Text>
+            </View>
+          ) : null}
+
+          <Pressable
+            testID="wallet-refresh-btn"
+            onPress={refreshWalletBalance}
+            disabled={refreshingWallet}
+            style={[
+              styles.refreshBtn,
+              { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, opacity: refreshingWallet ? 0.6 : 1 },
+            ]}
+          >
+            {refreshingWallet ? (
+              <ActivityIndicator size="small" color={colors.brandPrimary} />
+            ) : (
+              <Ionicons name="refresh-outline" size={18} color={colors.brandPrimary} />
+            )}
+            <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 14, marginLeft: 8 }}>
+              {refreshingWallet ? ui("Refreshing Balance...", "બેલેન્સ રિફ્રેશ થાય છે...") : ui("Refresh Credit Balance", "ક્રેડિટ બેલેન્સ રિફ્રેશ કરો")}
+            </Text>
+          </Pressable>
+
+          {/* Non-clickable Credit Purchase Information */}
+          <View
+            testID="credit-purchase-info"
+            style={[styles.infoCard, { backgroundColor: colors.surfaceSecondary, borderColor: colors.brandPrimary + "55" }]}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: Spacing.sm }}>
+              <Ionicons name="information-circle-outline" size={20} color={colors.brandPrimary} />
+              <Text style={{ color: colors.onSurface, fontWeight: "800", fontSize: 15, marginLeft: 8 }}>
+                {ui(CREDIT_PURCHASE_INFO_TITLE.en, CREDIT_PURCHASE_INFO_TITLE.gu)}
+              </Text>
+            </View>
+            <Text style={{ color: colors.onSurfaceSecondary, fontSize: 13, lineHeight: 20 }}>
+              {ui(CREDIT_PURCHASE_INFO_MESSAGE.en, CREDIT_PURCHASE_INFO_MESSAGE.gu)}
+            </Text>
+          </View>
+
+          <Pressable
+            testID="txn-link"
+            onPress={() => router.push("/transactions" as any)}
+            style={[styles.txnRow, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Ionicons name="receipt-outline" size={18} color={colors.brandPrimary} />
+              <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 14 }}>
+                {ui("Transaction History", "વ્યવહાર ઇતિહાસ")}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          </Pressable>
+        </View>
+      </>
+    );
+
+    if (isDesktop) {
+      return (
+        <DesktopPage
+          title={ui("Credit Wallet", "ક્રેડિટ વૉલેટ")}
+          subtitle={ui("Account credit balance and usage", "એકાઉન્ટ ક્રેડિટ બેલેન્સ અને વપરાશ")}
+          onBack={() => safeBack("/(tabs)/home")}
+        >
+          {body}
+        </DesktopPage>
+      );
+    }
+
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }} edges={["top"]}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingHorizontal: Spacing.md,
+            paddingVertical: 12,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+          }}
+        >
+          <Pressable testID="sub-back" onPress={() => safeBack("/(tabs)/home")} hitSlop={12}>
+            <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
+          </Pressable>
+          <Text style={{ fontSize: 17, fontWeight: "700", color: colors.onSurface }}>{ui("Credit Wallet", "ક્રેડિટ વૉલેટ")}</Text>
+          <View style={{ width: 24 }} />
+        </View>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingBottom: Math.max(90, 60 + insets.bottom + Spacing.xl) }}
+        >
+          {body}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  // ------------------------- WEBSITE (RAZORPAY CHECKOUT) -------------------------
+  const singlePlan = plans.find((x) => x.id === "single");
+  const singleBaselinePrice = typeof singlePlan?.price === "number" && singlePlan.price > 0 ? singlePlan.price : 9;
+
   const renderPlanCard = (p: any, wide: boolean) => {
     const isSingle = p.id === "single";
     const isPopular = p.popular;
-    const playDisp = isAndroid
-      ? resolveAndroidPlanDisplay(
-          p,
-          playBilling.storeProducts,
-          playBilling.loadingProducts,
-          playBilling.storeError,
-          appLang
-        )
-      : null;
-    const disabled = isAndroid
-      ? !playDisp?.enabled || buying !== null || playBilling.buyingPlanId !== null
-      : buying === p.id;
-    const isProcessing = buying === p.id || playBilling.buyingPlanId === p.id;
-    const priceText = isAndroid ? (playDisp?.priceLabel || ui("Unavailable", "ઉપલબ્ધ નથી")) : `₹${p.price}`;
+    const disabled = buying !== null;
+    const isProcessing = buying === p.id;
+    const priceText = `₹${p.price}`;
+    const savingsPct = Math.max(0, Math.round((1 - p.per_template / singleBaselinePrice) * 100));
 
     return (
       <View
@@ -177,7 +331,6 @@ export default function Subscription() {
             backgroundColor: colors.surfaceSecondary,
             borderColor: isPopular ? colors.brandPrimary : colors.border,
             borderWidth: isPopular ? 2 : 1,
-            opacity: isAndroid && !playDisp?.enabled ? 0.78 : 1,
           },
         ]}
       >
@@ -198,24 +351,19 @@ export default function Subscription() {
             </Text>
           </View>
           <View style={{ alignItems: "flex-end" }}>
-            <Text style={{ color: colors.brandPrimary, fontSize: isAndroid && !playDisp?.enabled ? 14 : 26, fontWeight: "800", fontFamily: "serif" }}>
+            <Text style={{ color: colors.brandPrimary, fontSize: 26, fontWeight: "800", fontFamily: "serif" }}>
               {priceText}
             </Text>
-            {!isAndroid && !isSingle && (
+            {!isSingle && (
               <Text style={{ color: colors.muted, fontSize: 11 }}>{ui(`≈ ₹${p.per_template}/template`, `≈ ₹${p.per_template}/અરજી`)}</Text>
             )}
           </View>
         </View>
-        {isAndroid && playDisp?.statusText ? (
-          <Text style={{ color: colors.muted, fontSize: 12, marginBottom: Spacing.sm }}>
-            {playDisp.statusText}
-          </Text>
-        ) : null}
-        {!isAndroid && !isSingle && (
+        {!isSingle && savingsPct > 0 && (
           <View style={[styles.savingRow, { backgroundColor: colors.brandTertiary }]}>
             <Ionicons name="trending-down" size={14} color={colors.onBrandTertiary} />
             <Text style={{ color: colors.onBrandTertiary, fontSize: 12, fontWeight: "700", marginLeft: 4 }}>
-              {ui(`Save ${Math.round((1 - p.per_template / 9) * 100)}% vs ₹9/template`, `₹9/અરજીની સામે ${Math.round((1 - p.per_template / 9) * 100)}% બચત`)}
+              {ui(`Save ${savingsPct}% vs ₹${singleBaselinePrice}/template`, `₹${singleBaselinePrice}/અરજીની સામે ${savingsPct}% બચત`)}
             </Text>
           </View>
         )}
@@ -228,18 +376,41 @@ export default function Subscription() {
           <Text style={{ color: "#FFF", fontWeight: "700", fontSize: 14 }}>
             {isProcessing
               ? ui("Processing...", "પ્રક્રિયા ચાલુ છે...")
-              : isAndroid && !playDisp?.enabled
-                ? ui("Unavailable on Android", "Android પર ઉપલબ્ધ નથી")
-                : isSingle
-                  ? ui("Buy 1 Template", "૧ અરજી ખરીદો")
-                  : ui("Purchase", "ખરીદો")}
+              : isSingle
+                ? ui("Buy 1 Template", "૧ અરજી ખરીદો")
+                : ui("Purchase", "ખરીદો")}
           </Text>
         </Pressable>
       </View>
     );
   };
 
-  // ------------------------- DESKTOP -------------------------
+  const renderStatusBanner = () =>
+    paymentStatus ? (
+      <View
+        testID="payment-status-banner"
+        style={[
+          styles.statusBanner,
+          {
+            marginHorizontal: isDesktop ? 0 : Spacing.lg,
+            marginBottom: Spacing.md,
+            backgroundColor: paymentStatus.type === "success" ? "rgba(16,185,129,0.12)" : "rgba(239,68,68,0.12)",
+            borderColor: paymentStatus.type === "success" ? "#10B981" : "#EF4444",
+          },
+        ]}
+      >
+        <Ionicons
+          name={paymentStatus.type === "success" ? "checkmark-circle" : "alert-circle"}
+          size={18}
+          color={paymentStatus.type === "success" ? "#10B981" : "#EF4444"}
+        />
+        <Text style={{ flex: 1, marginLeft: Spacing.sm, color: colors.onSurface, fontSize: 13, fontWeight: "600" }}>
+          {paymentStatus.text}
+        </Text>
+      </View>
+    ) : null;
+
+  // ------------------------- DESKTOP WEB -------------------------
   if (isDesktop) {
     return (
       <DesktopPage
@@ -276,7 +447,7 @@ export default function Subscription() {
             </View>
             <View style={styles.heroDivider} />
             <View style={styles.heroStat}>
-              <Text style={styles.heroStatVal}>₹9</Text>
+              <Text style={styles.heroStatVal}>₹{singleBaselinePrice}</Text>
               <Text style={styles.heroStatLbl}>{ui("Per Template", "પ્રતિ અરજી")}</Text>
             </View>
             <View style={styles.heroDivider} />
@@ -287,6 +458,8 @@ export default function Subscription() {
           </View>
         </LinearGradient>
 
+        {renderStatusBanner()}
+
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: Spacing.lg }}>
           {plans.map((p) => renderPlanCard(p, true))}
         </View>
@@ -296,15 +469,10 @@ export default function Subscription() {
           <View style={{ flex: 1, marginLeft: Spacing.sm }}>
             <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 13 }}>{ui("Secure Payment", "સુરક્ષિત ચુકવણી")}</Text>
             <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>
-              {isAndroid
-                ? ui(
-                    "Payments powered by Google Play Billing. Credits added after server verification.",
-                    "Google Play Billing દ્વારા સુરક્ષિત ચુકવણી. સર્વર ચકાસણી બાદ ક્રેડિટ ઉમેરાય છે."
-                  )
-                : ui(
-                    "Payments powered by Razorpay. Credits added after successful verification.",
-                    "Razorpay દ્વારા સુરક્ષિત ચુકવણી. ચકાસણી બાદ તરત જ ક્રેડિટ ઉમેરાય છે."
-                  )}
+              {ui(
+                "Payments powered by Razorpay. Credits added after successful verification.",
+                "Razorpay દ્વારા સુરક્ષિત ચુકવણી. ચકાસણી બાદ તરત જ ક્રેડિટ ઉમેરાય છે."
+              )}
             </Text>
           </View>
           <Pressable testID="txn-link" onPress={() => router.push("/transactions" as any)}>
@@ -315,7 +483,7 @@ export default function Subscription() {
     );
   }
 
-  // ------------------------- MOBILE (unchanged) -------------------------
+  // ------------------------- MOBILE WEB -------------------------
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }} edges={["top"]}>
       <View
@@ -357,32 +525,13 @@ export default function Subscription() {
             </View>
             <View style={styles.heroDivider} />
             <View style={styles.heroStat}>
-              <Text style={styles.heroStatVal}>{isAndroid ? "1 Credit" : "₹9"}</Text>
-              <Text style={styles.heroStatLbl}>{isAndroid ? ui("Per Template", "પ્રતિ અરજી") : ui("Per Template", "પ્રતિ અરજી")}</Text>
+              <Text style={styles.heroStatVal}>₹{singleBaselinePrice}</Text>
+              <Text style={styles.heroStatLbl}>{ui("Per Template", "પ્રતિ અરજી")}</Text>
             </View>
           </View>
         </LinearGradient>
 
-        {isAndroid && playBilling.pendingMessage ? (
-          <View style={[styles.info, { backgroundColor: colors.surfaceSecondary, borderColor: colors.brandPrimary, marginTop: 0 }]}>
-            <Ionicons name="time-outline" size={20} color={colors.brandPrimary} />
-            <Text style={{ flex: 1, marginLeft: Spacing.sm, color: colors.onSurface, fontSize: 12 }}>
-              {playBilling.pendingMessage}
-            </Text>
-          </View>
-        ) : null}
-
-        {isAndroid && playBilling.storeError ? (
-          <View style={[styles.info, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, marginTop: 0 }]}>
-            <Ionicons name="information-circle-outline" size={20} color={colors.brandPrimary} />
-            <Text style={{ flex: 1, marginLeft: Spacing.sm, color: colors.muted, fontSize: 12 }}>
-              {playBilling.storeError}
-            </Text>
-            <Pressable onPress={() => void playBilling.reloadProducts()} style={{ marginLeft: Spacing.sm }}>
-              <Text style={{ color: colors.brandPrimary, fontWeight: "700", fontSize: 12 }}>{ui("Retry", "ફરી પ્રયાસ કરો")}</Text>
-            </Pressable>
-          </View>
-        ) : null}
+        {renderStatusBanner()}
 
         <Text style={[styles.sectionTitle, { color: colors.onSurface }]}>{ui("Choose your plan", "તમારો પ્લાન પસંદ કરો")}</Text>
         <Text style={[styles.sectionSub, { color: colors.muted }]}>
@@ -398,17 +547,15 @@ export default function Subscription() {
           <View style={{ flex: 1, marginLeft: Spacing.sm }}>
             <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 13 }}>{ui("Secure Payment", "સુરક્ષિત ચુકવણી")}</Text>
             <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
-              {isAndroid
-                ? ui(
-                    "Payments powered by Google Play Billing. Credits added after server verification.",
-                    "Google Play Billing દ્વારા સુરક્ષિત ચુકવણી. સર્વર ચકાસણી બાદ ક્રેડિટ ઉમેરાય છે."
-                  )
-                : ui(
-                    "Payments powered by Razorpay. Credits added after successful verification.",
-                    "Razorpay દ્વારા સુરક્ષિત ચુકવણી. ચકાસણી બાદ તરત જ ક્રેડિટ ઉમેરાય છે."
-                  )}
+              {ui(
+                "Payments powered by Razorpay. Credits added after successful verification.",
+                "Razorpay દ્વારા સુરક્ષિત ચુકવણી. ચકાસણી બાદ તરત જ ક્રેડિટ ઉમેરાય છે."
+              )}
             </Text>
           </View>
+          <Pressable testID="txn-link" onPress={() => router.push("/transactions" as any)} style={{ marginLeft: Spacing.sm }}>
+            <Text style={{ color: colors.brandPrimary, fontWeight: "700", fontSize: 12 }}>{ui("History →", "ઇતિહાસ →")}</Text>
+          </Pressable>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -440,6 +587,35 @@ const styles = StyleSheet.create({
   savingRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: Spacing.md, paddingVertical: 6, borderRadius: 8, marginTop: Spacing.md, alignSelf: "flex-start" },
   buyBtn: { marginTop: Spacing.md, paddingVertical: Spacing.md, borderRadius: Radius.md, alignItems: "center" },
   info: { flexDirection: "row", alignItems: "center", margin: Spacing.lg, padding: Spacing.md, borderRadius: Radius.md, borderWidth: 1 },
+  statusBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: Spacing.md,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+  },
+  refreshBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+  },
+  infoCard: {
+    padding: Spacing.lg,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+  },
+  txnRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: Spacing.md,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+  },
   // Desktop
   dHero: {
     flexDirection: "row", alignItems: "center",

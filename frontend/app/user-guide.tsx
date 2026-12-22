@@ -39,7 +39,7 @@ export default function UserGuideScreen() {
     { key: "cases", labelGu: "કેસ મેનેજમેન્ટ", labelEn: "Case System", icon: "briefcase-outline" },
     { key: "templates", labelGu: "કાનૂની નમૂનાઓ", labelEn: "Templates", icon: "document-text-outline" },
     { key: "pdf", labelGu: "કોર્ટ PDF પ્રિન્ટ", labelEn: "PDF Guidelines", icon: "print-outline" },
-    { key: "wallet", labelGu: "વોલેટ અને પ્લાન્સ", labelEn: "Wallet & Plans", icon: "wallet-outline" },
+    { key: "wallet", labelGu: Platform.OS === "web" ? "વોલેટ અને પ્લાન્સ" : "ક્રેડિટ વૉલેટ", labelEn: Platform.OS === "web" ? "Wallet & Plans" : "Credit Wallet", icon: "wallet-outline" },
     { key: "faq", labelGu: "વારંવાર પૂછાતા પ્રશ્નો", labelEn: "FAQs", icon: "help-circle-outline" },
   ];
 
@@ -347,30 +347,52 @@ export default function UserGuideScreen() {
 
           {activeTab === "wallet" && (
             <View>
-              <Text style={[styles.sectionHeading, { color: colors.onSurface }]}>{ui("Wallet & Billing", "વોલેટ અને રિચાર્જ")}</Text>
+              <Text style={[styles.sectionHeading, { color: colors.onSurface }]}>
+                {Platform.OS === "web"
+                  ? ui("Wallet & Billing", "વોલેટ અને રિચાર્જ")
+                  : ui("Credit Wallet & Usage", "ક્રેડિટ વૉલેટ અને વપરાશ")}
+              </Text>
               <Text style={[styles.sectionSub, { color: colors.muted }]}>
                 {ui(
                   "Transparent credit system: previewing is free, credits are deducted only on final download.",
-                  "પારદર્શક પેમેન્ટ સિસ્ટમ. પ્રીવ્યૂ જોવા માટે કોઈ ચાર્જ નથી, માત્ર આખરી PDF ડાઉનલોડ વખતે જ ક્રેડિટ કપાશે."
+                  "પારદર્શક ક્રેડિટ સિસ્ટમ: પ્રીવ્યૂ જોવા માટે કોઈ ચાર્જ નથી, માત્ર આખરી PDF ડાઉનલોડ વખતે જ ક્રેડિટ કપાશે."
                 )}
               </Text>
 
               <View style={[styles.stepCard, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
                 <Ionicons name="wallet-outline" size={24} color={colors.brandPrimary} />
                 <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={[styles.stepTitle, { color: colors.onSurface }]}>{ui("Pay Per Document", "દસ્તાવેજ દીઠ ચુકવણી")}</Text>
+                  <Text style={[styles.stepTitle, { color: colors.onSurface }]}>
+                    {Platform.OS === "web"
+                      ? ui("Pay Per Document", "દસ્તાવેજ દીઠ ચુકવણી")
+                      : ui("Credit Consumption", "ક્રેડિટ વપરાશ")}
+                  </Text>
                   <Text style={[styles.stepDesc, { color: colors.muted }]}>
-                    {ui("Top up credit packs and use them anytime with no expiry.", "જરૂર મુજબ વોલેટ રિચાર્જ કરો અને કોઈપણ એક્સપાયરી વગર ક્રેડિટ વાપરો.")}
+                    {Platform.OS === "web"
+                      ? ui("Top up credit packs on the website and use them anytime with no expiry.", "વેબસાઇટ પર ક્રેડિટ પેક ખરીદો અને કોઈપણ એક્સપાયરી વગર ક્રેડિટ વાપરો.")
+                      : ui(
+                          "Each final download consumes 1 credit from your account wallet. Purchased credits never expire and sync across web and mobile.",
+                          "દરેક આખરી ડાઉનલોડ માટે તમારા એકાઉન્ટ વૉલેટમાંથી ૧ ક્રેડિટ વપરાય છે. ક્રેડિટ ક્યારેય એક્સપાયર થતી નથી અને વેબ તથા એપમાં સિંક રહે છે."
+                        )}
                   </Text>
                 </View>
               </View>
 
               <View style={[styles.stepCard, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, marginTop: 8 }]}>
-                <Ionicons name="infinite" size={24} color="#10B981" />
+                <Ionicons name={Platform.OS === "web" ? "infinite" : "information-circle-outline"} size={24} color={Platform.OS === "web" ? "#10B981" : colors.brandPrimary} />
                 <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={[styles.stepTitle, { color: colors.onSurface }]}>{ui("Unlimited Access Plans", "અનલિમિટેડ પ્લાન્સ")}</Text>
+                  <Text style={[styles.stepTitle, { color: colors.onSurface }]}>
+                    {Platform.OS === "web"
+                      ? ui("Unlimited Access Plans", "અનલિમિટેડ પ્લાન્સ")
+                      : ui("Credit Purchase Information", "ક્રેડિટ ખરીદીની માહિતી")}
+                  </Text>
                   <Text style={[styles.stepDesc, { color: colors.muted }]}>
-                    {ui("Built for busy chambers needing frequent daily drafting.", "રોજિંદા વધુ કામ ધરાવતી ઓફિસો માટે સુવિધાજનક પ્લાન્સ.")}
+                    {Platform.OS === "web"
+                      ? ui("Built for busy chambers needing frequent daily drafting.", "રોજિંદા વધુ કામ ધરાવતી ઓફિસો માટે સુવિધાજનક પ્લાન્સ.")
+                      : ui(
+                          "To purchase credits, visit our website at nyaysetupro.in. Log in using your existing account ID and password, purchase credits on the website, and then use those credits in the Nyaay Setu Pro app by logging in with the same account.",
+                          "ક્રેડિટ ખરીદવા માટે અમારી વેબસાઇટ nyaysetupro.in ની મુલાકાત લો. તમારા હાલના ID અને Password વડે Login કરો અને વેબસાઇટ પર ક્રેડિટ ખરીદો. ત્યારબાદ એ જ એકાઉન્ટથી Nyaay Setu Pro એપમાં Login કરીને તમારા ક્રેડિટનો ઉપયોગ કરી શકો છો."
+                        )}
                   </Text>
                 </View>
               </View>
