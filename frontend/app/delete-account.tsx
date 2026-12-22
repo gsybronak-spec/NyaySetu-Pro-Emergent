@@ -83,8 +83,8 @@ export default function DeleteAccountScreen() {
 
             <Text style={[styles.body, { color: colors.onSurfaceSecondary }]}>
               {ui(
-                "Deleting your NyaySetu Pro account permanently erases your profile details, saved cases, draft applications, generated document history, notifications, and any remaining wallet credits. This action cannot be undone.",
-                "તમારું એકાઉન્ટ ડિલીટ કરવાથી પ્રોફાઇલ, સેવ કરેલા કેસ, ડ્રાફ્ટ્સ, ડોક્યુમેન્ટ હિસ્ટ્રી, સૂચનાઓ અને વોલેટ ક્રેડિટ્સ કાયમ માટે ભૂંસાઈ જશે. (કાયદેસર પેમેન્ટ/ટેક્સ રેકોર્ડ્સ વ્યક્તિગત ઓળખ વિના રાખવામાં આવી શકે છે.)"
+                "Deleting your NyaySetu Pro account permanently erases your profile details (including saved favourites and template order), saved cases, draft applications, generated document history, notifications, private feedback, pending OTPs, signup identity claims, and any remaining wallet credits. This action cannot be undone. Certain financial (`payment_orders`, `transactions` including credit usage, refunds, signup bonuses, and legacy Play records), referral, pre-existing administrative `audit_logs`, pseudonymized coupon claims (internal `user_id` retained), and SHA-256 anti-abuse markers (mobile, email, `firebase_uid`) may be retained; internal identifiers and payment gateway IDs may remain, so historical records are not claimed to be completely anonymized.",
+                "તમારું એકાઉન્ટ ડિલીટ કરવાથી પ્રોફાઇલ (સેવ કરેલા favourites અને template order સહિત), સેવ કરેલા કેસ, ડ્રાફ્ટ્સ, ડોક્યુમેન્ટ હિસ્ટ્રી, સૂચનાઓ, ખાનગી ફીડબેક, બાકી OTP, signup identity claims અને વોલેટ ક્રેડિટ્સ કાયમ માટે ભૂંસાઈ જશે. આ ક્રિયા પાછી લઈ શકાતી નથી. હિસાબી/ટેક્સ/કાયદેસર અને દુરુપયોગ નિવારણ માટે `payment_orders` અને `transactions` (ક્રેડિટ વપરાશ, રિફંડ, સાઇનઅપ બોનસ અને જૂના Google Play રેકોર્ડ્સ સહિત), રેફરલ, જૂના એડમિન `audit_logs`, pseudonymized કૂપન રેકોર્ડ્સ (આંતરિક `user_id` સહિત) અને SHA-256 anti-abuse markers (મોબાઇલ, ઈમેલ, `firebase_uid`) જળવાઈ શકે છે; તેમાં આંતરિક IDs અને પેમેન્ટ ગેટવે IDs રહી શકે છે (સંપૂર્ણ anonymization નો દાવો કરવામાં આવતો નથી)."
               )}
             </Text>
           </View>
