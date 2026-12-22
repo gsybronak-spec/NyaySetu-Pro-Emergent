@@ -32,12 +32,12 @@ export default function Profile() {
         setCachedWallet(w);
       }
     }).catch(() => {});
-    api.plans().then((p) => {
-      if (active && Array.isArray(p) && p.length > 0) {
-        setCachedPlans(p);
-      }
-    }).catch(() => {});
     if (Platform.OS === "web") {
+      api.plans().then((p) => {
+        if (active && Array.isArray(p) && p.length > 0) {
+          setCachedPlans(p);
+        }
+      }).catch(() => {});
       try {
         preloadWebRazorpay();
       } catch {
@@ -68,6 +68,8 @@ export default function Profile() {
 
   const isUnlimited = Boolean(user?.unlimited_access || user?.is_owner || user?.is_partner || (wallet as any)?.unlimited || (wallet as any)?.unlimited_access);
 
+  const isWeb = Platform.OS === "web";
+
   const rows: { icon: any; label: string; danger?: boolean; onPress?: () => void; right?: React.ReactNode }[] = [
     { icon: "person-outline", label: ui("Edit Profile", "પ્રોફાઇલ સુધારો"), onPress: () => router.push("/profile/edit" as any) },
     {
@@ -80,14 +82,18 @@ export default function Profile() {
       label: user?.has_password ? ui("Change Password", "પાસવર્ડ બદલો") : ui("Set Password", "પાસવર્ડ સેટ કરો"),
       onPress: () => router.push("/profile/set-password" as any),
     },
-    { icon: "diamond-outline", label: ui("Plans & Subscription", "પ્લાન્સ અને સબ્સ્ક્રિપ્શન"), onPress: () => router.push("/(tabs)/subscription" as any) },
+    ...(isWeb
+      ? [{ icon: "diamond-outline", label: ui("Plans & Subscription", "પ્લાન્સ અને સબ્સ્ક્રિપ્શન"), onPress: () => router.push("/(tabs)/subscription" as any) }]
+      : []),
     {
       icon: "wallet-outline",
       label: isUnlimited
         ? (user?.is_owner
             ? ui("Credit Balance: Unlimited (Owner Access)", "ક્રેડિટ બેલેન્સ: અમર્યાદિત (માલિક ઍક્સેસ)")
             : ui("Credit Balance: Unlimited (Partner Access)", "ક્રેડિટ બેલેન્સ: અમર્યાદિત (પાર્ટનર ઍક્સેસ)"))
-        : ui(`Credit Balance: ${wallet.balance} templates (Buy Credits)`, `ક્રેડિટ બેલેન્સ: ${wallet.balance} અરજીઓ (ક્રેડિટ ખરીદો)`),
+        : isWeb
+          ? ui(`Credit Balance: ${wallet.balance} templates (Buy Credits)`, `ક્રેડિટ બેલેન્સ: ${wallet.balance} અરજીઓ (ક્રેડિટ ખરીદો)`)
+          : ui(`Credit Wallet: ${wallet.balance} credits`, `ક્રેડિટ વૉલેટ: ${wallet.balance} ક્રેડિટ્સ`),
       onPress: () => router.push("/(tabs)/subscription" as any),
     },
     { icon: "receipt-outline", label: ui("Transaction History", "વ્યવહાર ઇતિહાસ"), onPress: () => router.push("/transactions" as any) },

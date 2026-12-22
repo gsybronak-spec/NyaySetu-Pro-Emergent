@@ -1,5 +1,5 @@
 // Native (Android/iOS) stub for web Razorpay helpers.
-// Android builds use Google Play Billing exclusively and never load Razorpay SDKs or URLs.
+// Mobile builds are strictly consumption-only and never load payment SDKs or checkout URLs.
 
 export function isWebRazorpayEnabled(): boolean {
   return false;
@@ -13,7 +13,7 @@ export async function buyPlanWithWebRazorpay(
   _planId: string,
   _user: any
 ): Promise<{ balance: number; transaction_id?: string }> {
-  throw new Error("Web Razorpay checkout is unavailable on mobile. Please use Google Play Billing.");
+  throw new Error("In-app credit purchases are not available in the mobile app.");
 }
 
 export async function runWebRazorpayOrderCheckout(_params: any): Promise<{
@@ -25,5 +25,5 @@ export async function runWebRazorpayOrderCheckout(_params: any): Promise<{
   order: any;
   verified: any;
 }> {
-  throw new Error("Web Razorpay checkout is unavailable on mobile.");
+  throw new Error("In-app credit purchases are not available in the mobile app.");
 }

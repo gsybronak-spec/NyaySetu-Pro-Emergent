@@ -161,10 +161,10 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
               ],
             },
             {
-              title: "5.4 Payment Processing (Google Play Billing & Razorpay)",
+              title: "5.4 Payment Processing (Website Razorpay Checkout)",
               paragraphs: [
-                "On the Android app, digital credit pack purchases are processed through Google Play Billing under Google Play's payment and security policies. On the web platform, online INR payments for credit packs are processed through Razorpay Checkout JS, where sensitive card, banking, or UPI credentials are entered directly into Razorpay's checkout.",
-                "NyaySetu Pro NEVER collects, inspects, or stores your card numbers, CVV, bank login credentials, or UPI PINs. For accounting, wallet reconciliation, and support, we receive and store only payment confirmation identifiers (such as Google Play Order ID and a salted/hashed purchase reference, or Razorpay Order ID and Payment ID), plan ID, amount, credits granted, and verification status.",
+                "Digital credit pack purchases are processed exclusively on our website (nyaysetupro.in) through Razorpay Checkout JS, where sensitive card, banking, or UPI credentials are entered directly into Razorpay's checkout. The NyaySetu Pro Android mobile application is consumption-only and does not include in-app payment checkout or payment gateways.",
+                "NyaySetu Pro NEVER collects, inspects, or stores your card numbers, CVV, bank login credentials, or UPI PINs. For accounting, wallet reconciliation, and support, we receive and store only payment confirmation identifiers (such as Razorpay Order ID and Payment ID, alongside historical transaction references), plan ID, amount, credits granted, and verification status.",
               ],
             },
             {
@@ -411,9 +411,9 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
               ],
             },
             {
-              title: "૫.૪ પેમેન્ટ પ્રોસેસિંગ (Google Play Billing અને Razorpay)",
+              title: "૫.૪ પેમેન્ટ પ્રોસેસિંગ (વેબસાઇટ Razorpay Checkout)",
               paragraphs: [
-                "Android એપમાં ડિજિટલ ક્રેડિટ પેકની ખરીદી Google Play Billing દ્વારા થાય છે, જ્યારે વેબસાઇટ પર ઓનલાઇન INR ચૂકવણી Razorpay Checkout દ્વારા થાય છે. કાર્ડ નંબર, CVV, નેટબેન્કિંગ કે UPI PIN જેવી સંવેદનશીલ વિગતો સીધી Google Play કે Razorpay પર જ દાખલ થાય છે અને NyaySetu Pro ક્યારેય આવી કાર્ડ, બેંક કે UPI credentials એકત્રિત કે સંગ્રહિત કરતું નથી. અમારા ડેટાબેઝમાં માત્ર Order ID / Payment ID, પ્લાન, ક્રેડિટ્સ અને વેરિફિકેશન સ્ટેટસની નોંધ રહે છે.",
+                "ડિજિટલ ક્રેડિટ પેકની ખરીદી ફક્ત અમારી વેબસાઇટ (nyaysetupro.in) પર જ Razorpay Checkout દ્વારા થાય છે. NyaySetu Pro Android એપ માત્ર વપરાશ (consumption-only) માટે છે અને તેમાં કોઈ ઇન-એપ પેમેન્ટ કે બિલિંગ ગેટવે સામેલ નથી. કાર્ડ નંબર, CVV, નેટબેન્કિંગ કે UPI PIN જેવી સંવેદનશીલ વિગતો સીધી Razorpay પર જ દાખલ થાય છે અને NyaySetu Pro ક્યારેય આવી વિગતો સંગ્રહિત કરતું નથી. અમારા ડેટાબેઝમાં માત્ર Razorpay Order ID / Payment ID (અને જૂના ઇતિહાસના સંદર્ભો), પ્લાન, ક્રેડિટ્સ અને વેરિફિકેશન સ્ટેટસની નોંધ રહે છે.",
               ],
             },
             {
@@ -650,16 +650,16 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
           heading: "10. Credits, Plans, Payments, and Razorpay Processing",
           subsections: [
             {
-              title: "10.1 Credit System and One-Time Plans",
+              title: "10.1 Credit System and Website One-Time Plans",
               bullets: [
                 "Credit Consumption: Each final document generation/download (PDF, DOCX, ODT, or PNG/ZIP) deducts 1 credit from your wallet (unless your account holds an active unlimited-access flag). Previewing applications or saving drafts consumes zero credits.",
-                "Current Plans: Credit packs currently offered in the app are one-time purchases in Indian Rupees (INR). NyaySetu Pro does not currently run automated recurring subscription auto-debits. Purchased unused credits stay available in your wallet without a forced expiration date.",
+                "Website Credit Packs & Consumption-Only Android App: Credit packs are offered strictly on our website (nyaysetupro.in) as one-time purchases in Indian Rupees (INR), with no automated recurring subscription auto-debits. The NyaySetu Pro Android app is consumption-only and does not offer in-app purchases or payment gateways; unused credits purchased on our website stay in your shared account wallet without a forced expiration date for consumption across the website and Android app.",
               ],
             },
             {
-              title: "10.2 Razorpay Payment Processing",
+              title: "10.2 Website Razorpay Payment Processing",
               paragraphs: [
-                "Payments are processed online through Razorpay. You agree to pay the applicable displayed plan price in INR. NyaySetu Pro never stores your card, netbanking, or UPI PIN details, and credits are issued after server-side Razorpay signature or webhook confirmation.",
+                "All credit pack purchases are processed online exclusively on our website (nyaysetupro.in) through Razorpay. You agree to pay the applicable displayed plan price in INR on the website. NyaySetu Pro never stores your card, netbanking, or UPI PIN details, and credits are issued after server-side Razorpay signature or webhook confirmation.",
               ],
             },
           ],
@@ -671,7 +671,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
             "Automatic Credit Rollback on Generation Failure: If a technical error occurs on our server while generating your downloaded file after deducting 1 credit, that credit is automatically refunded to your NyaySetu Pro wallet.",
             "Consumed Credits: Credits already used to successfully generate and deliver a final document are non-refundable.",
             "Failed or Uncredited Razorpay Transactions: If money is debited from your bank/UPI during checkout without crediting your wallet, please do not initiate duplicate payments unnecessarily; contact nyaysetupro@gmail.com with your Razorpay Order ID / Payment ID and registered mobile/email so we can verify settlement status with Razorpay and either credit the wallet or assist with monetary refund processing.",
-            "Cancellation & Monetary Refunds: Because credits are delivered digitally on a pay-as-you-go basis and self-serve online monetary refunds are not automated in the app, eligible duplicate or failed-payment refund requests reviewed through nyaysetupro@gmail.com are handled fairly in line with Razorpay and RBI settlement rules.",
+            "Cancellation & Monetary Refunds: Because credits are delivered digitally on our website on a pay-as-you-go basis and self-serve online monetary refunds are not automated, eligible duplicate or failed-payment refund requests reviewed through nyaysetupro@gmail.com are handled fairly in line with Razorpay and RBI settlement rules.",
           ],
           actions: [
             { label: "View Detailed Refund Policy", type: "route", target: "/legal/refund" },
@@ -861,11 +861,11 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
         },
         {
           id: "payments-credits",
-          heading: "૧૦. ક્રેડિટ્સ, પ્લાન્સ, પેમેન્ટ્સ અને Razorpay પ્રોસેસિંગ",
+          heading: "૧૦. ક્રેડિટ્સ, પ્લાન્સ, વેબસાઇટ પેમેન્ટ્સ અને Razorpay પ્રોસેસિંગ",
           bullets: [
-            "ક્રેડિટ વપરાશ: જ્યારે તમે ફાઇનલ દસ્તાવેજ (PDF/DOCX/ODT/PNG) જનરેટ અને ડાઉનલોડ કરો ત્યારે જ ૧ ક્રેડિટ કપાય છે (અનલિમિટેડ એક્સેસ સિવાય). પ્રિવ્યુ જોવામાં કે ડ્રાફ્ટ સેવ કરવામાં ક્રેડિટ કપાતી નથી.",
-            "એક-વખતની ખરીદી: હાલમાં ઉપલબ્ધ પ્લાન્સ INR માં એક-વખતના (One-time) ક્રેડિટ પેક્સ છે; કોઈ આપોઆપ કપાતું રિકરિંગ સબ્સ્ક્રિપ્શન ચાલુ નથી. વણવપરાયેલી ક્રેડિટ્સ તમારા વૉલેટમાં જમા રહે છે.",
-            "Razorpay પ્રોસેસિંગ: ઓનલાઇન પેમેન્ટ Razorpay દ્વારા પ્રોસેસ થાય છે. અમે ક્યારેય તમારા કાર્ડ, નેટબેન્કિંગ કે UPI PIN સાચવતા નથી.",
+            "ક્રેડિટ વપરાશ: જ્યારે તમે વેબસાઇટ કે Android એપ દ્વારા ફાઇનલ દસ્તાવેજ (PDF/DOCX/ODT/PNG) જનરેટ અને ડાઉનલોડ કરો ત્યારે જ ૧ ક્રેડિટ કપાય છે (અનલિમિટેડ એક્સેસ સિવાય). પ્રિવ્યુ જોવામાં કે ડ્રાફ્ટ સેવ કરવામાં ક્રેડિટ કપાતી નથી.",
+            "વેબસાઇટ પર ખરીદી અને Android વપરાશ-માત્ર મોડેલ: ક્રેડિટ પેક્સ ફક્ત અમારી વેબસાઇટ (nyaysetupro.in) પર INR માં એક-વખતના (One-time) પેક્સ તરીકે ઉપલબ્ધ છે; કોઈ આપોઆપ કપાતું રિકરિંગ સબ્સ્ક્રિપ્શન ચાલુ નથી. NyaySetu Pro Android એપ માત્ર વપરાશ (consumption-only) માટે છે જેમાં કોઈ ઇન-એપ ખરીદી કે પેમેન્ટ ગેટવે નથી; વેબસાઇટ પર ખરીદેલી વણવપરાયેલી ક્રેડિટ્સ તમારા વૉલેટમાં જમા રહે છે અને તે જ એકાઉન્ટથી Android એપ અને વેબસાઇટ પર વાપરી શકાય છે.",
+            "Razorpay પ્રોસેસિંગ (માત્ર વેબસાઇટ): તમામ ઓનલાઇન પેમેન્ટ વેબસાઇટ (nyaysetupro.in) પર Razorpay દ્વારા પ્રોસેસ થાય છે. અમે ક્યારેય તમારા કાર્ડ, નેટબેન્કિંગ કે UPI PIN સાચવતા નથી.",
           ],
         },
         {
@@ -978,7 +978,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
           id: "failed-tx",
           heading: "3. Failed or Uncredited Razorpay Transactions",
           paragraphs: [
-            "All credit pack purchases are processed in INR via Razorpay. Occasionally, bank or UPI network delays can cause an amount to be debited before instant confirmation reaches the app.",
+            "All credit pack purchases are processed in INR exclusively on our website (nyaysetupro.in) via Razorpay, and purchased wallet credits are consumed inside the Android app and website with the same account. Occasionally, bank or UPI network delays can cause an amount to be debited before instant confirmation reaches your account.",
             "Verified Razorpay `payment.captured` webhooks reconcile delayed confirmations automatically. If credits still do not reflect in your wallet, email nyaysetupro@gmail.com with your registered mobile number, email, Razorpay Order ID, and Payment ID so we can verify settlement status and reconcile or process a refund.",
           ],
         },
@@ -988,7 +988,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
           bullets: [
             "Unused Purchased Credits: Remaining credit balances in active wallets do not carry an automated expiration cutoff and stay ready for future document downloads.",
             "Consumed Credits: Credits consumed for a successfully generated and delivered document are non-refundable.",
-            "Monetary Refunds & Cancellations: NyaySetu Pro currently sells one-time credit packs rather than recurring auto-debit subscriptions. Self-serve monetary cancellations are not automated inside the app; duplicate debits or verified failed-payment claims reported to nyaysetupro@gmail.com are reviewed promptly for settlement reversal via Razorpay.",
+            "Monetary Refunds & Cancellations: NyaySetu Pro currently sells one-time credit packs exclusively on our website (nyaysetupro.in) rather than recurring auto-debit subscriptions. Self-serve monetary cancellations are not automated; duplicate debits or verified failed-payment claims reported to nyaysetupro@gmail.com are reviewed promptly for settlement reversal via Razorpay.",
           ],
           actions: [
             { label: "Email nyaysetupro@gmail.com", type: "email", target: "mailto:nyaysetupro@gmail.com?subject=NyaySetu%20Pro%20Payment%20or%20Refund%20Inquiry" },
@@ -1024,7 +1024,7 @@ export const LEGAL_DOCS: Record<LegalDocKey, LegalDocumentBundle> = {
           id: "failed-tx",
           heading: "૩. નિષ્ફળ અથવા અટકેલા Razorpay ટ્રાન્ઝેક્શન્સ",
           paragraphs: [
-            "તમામ પેમેન્ટ્સ INR માં Razorpay દ્વારા થાય છે. જો બેંક કે UPI નેટવર્ક વિલંબને કારણે રકમ કપાઈ હોય અને ક્રેડિટ ન દેખાય, તો Razorpay Order ID, Payment ID અને તમારા રજિસ્ટર્ડ મોબાઇલ/ઈમેલ સાથે nyaysetupro@gmail.com પર ઈમેલ કરો.",
+            "તમામ ક્રેડિટ પેક ખરીદી ફક્ત અમારી વેબસાઇટ (nyaysetupro.in) પર INR માં Razorpay દ્વારા થાય છે; Android એપ માત્ર વપરાશ (consumption-only) માટે છે જ્યાં વેબસાઇટ પર ખરીદેલા ક્રેડિટ્સ તે જ એકાઉન્ટથી લૉગિન કરીને વાપરી શકાય છે. જો બેંક કે UPI નેટવર્ક વિલંબને કારણે રકમ કપાઈ હોય અને ક્રેડિટ ન દેખાય, તો Razorpay Order ID, Payment ID અને તમારા રજિસ્ટર્ડ મોબાઇલ/ઈમેલ સાથે nyaysetupro@gmail.com પર ઈમેલ કરો.",
           ],
         },
         {

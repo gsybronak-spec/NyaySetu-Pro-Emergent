@@ -15,10 +15,15 @@ import { useTheme } from "@/src/theme/ThemeContext";
 import { useAppLanguage } from "@/src/context/AppLanguageContext";
 import { Radius, Spacing } from "@/src/theme/tokens";
 import { api } from "@/src/api/client";
-import { filterAllowedPlans, getCachedPlans, setCachedPlans, setCachedWallet } from "@/src/constants/plans";
-import { resolveAndroidPlanDisplay } from "@/src/constants/playProducts";
+import {
+  CREDIT_PURCHASE_INFO_MESSAGE,
+  CREDIT_PURCHASE_INFO_TITLE,
+  filterAllowedPlans,
+  getCachedPlans,
+  setCachedPlans,
+  setCachedWallet,
+} from "@/src/constants/plans";
 import { useAuth } from "@/src/context/AuthContext";
-import { usePlayBilling } from "@/src/services/playBilling";
 import {
   buyPlanWithWebRazorpay,
   isWebRazorpayEnabled,
@@ -39,94 +44,100 @@ export function PlanPurchaseModal({
   currentBalance = 0,
 }: PlanPurchaseModalProps) {
   const { colors } = useTheme();
-  const { appLang, t, ui } = useAppLanguage();
+  const { t, ui } = useAppLanguage();
   const { user, refresh: refreshAuth } = useAuth();
-  const isAndroid = Platform.OS === "android";
+  const isWeb = Platform.OS === "web";
   // Instant initial plans from in-memory cache — zero blank loading delay
-  const [plans, setPlans] = useState<any[]>(() => getCachedPlans());
+  const [plans, setPlans] = useState<any[]>(() => (isWeb ? getCachedPlans() : []));
   const [loading, setLoading] = useState(false);
   const [buyingId, setBuyingId] = useState<string | null>(null);
+  const [refreshingBalance, setRefreshingBalance] = useState(false);
+  const [localBalance, setLocalBalance] = useState<number>(currentBalance);
   const [error, setError] = useState<string | null>(null);
-  const [pendingInfo, setPendingInfo] = useState<string | null>(null);
-  const playBilling = usePlayBilling(visible && isAndroid);
+  const [infoStatus, setInfoStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    if (visible) {
-      if (Platform.OS === "web") {
-        preloadWebRazorpay();
-      }
-      setError(null);
-      setPendingInfo(null);
+    setLocalBalance(currentBalance);
+  }, [currentBalance]);
+
+  useEffect(() => {
+    if (!visible) return;
+    setError(null);
+    setInfoStatus(null);
+    if (!isWeb) {
       api
-        .plans()
-        .then((p: any) => {
-          const list = Array.isArray(p) ? p : [];
-          const active = filterAllowedPlans(list).filter((x: any) => x.active !== false);
-          if (active.length > 0) {
-            setPlans(active);
-            setCachedPlans(active);
+        .wallet()
+        .then((w: any) => {
+          if (typeof w?.balance === "number") {
+            setLocalBalance(w.balance);
+            setCachedWallet({ balance: w.balance, total_used: w.total_used ?? 0 });
+            if (w.balance !== currentBalance) {
+              onSuccess?.(w.balance);
+            }
           }
         })
-        .catch(() => {
-          // Gracefully retain cached plans
-        })
-        .finally(() => setLoading(false));
+        .catch(() => {});
+      return;
     }
-  }, [visible]);
 
-  const handlePurchase = async (plan: any) => {
-    if (buyingId !== null || playBilling.buyingPlanId !== null) return;
-    setBuyingId(plan.id);
-    setError(null);
-    setPendingInfo(null);
-    try {
-      if (isAndroid) {
-        const outcome = await playBilling.purchasePlan(plan.id, user?.id || "");
-        if (outcome.cancelled) return;
-        if (outcome.pending) {
-          setPendingInfo(
-            ui(
-              "Your Google Play payment is pending confirmation. Credits will be added automatically once payment succeeds.",
-              "તમારું Google Play પેમેન્ટ કન્ફર્મ થવાની પ્રક્રિયામાં છે. ચુકવણી પૂર્ણ થતાં ક્રેડિટ્સ આપોઆપ ઉમેરાશે."
-            )
-          );
-          return;
+    preloadWebRazorpay();
+    api
+      .plans()
+      .then((p: any) => {
+        const list = Array.isArray(p) ? p : [];
+        const active = filterAllowedPlans(list).filter((x: any) => x.active !== false);
+        if (active.length > 0) {
+          setPlans(active);
+          setCachedPlans(active);
         }
-        const nextBalance =
-          typeof outcome.balance === "number" ? outcome.balance : currentBalance;
-        setCachedWallet({ balance: nextBalance, total_used: 0 });
-        void refreshAuth().catch(() => {});
-        Alert.alert(
-          t("successTitle"),
-          ui(
-            `Payment Successful! ${plan.credits || ""} credits added. New balance: ${nextBalance} credits.`,
-            `ચુકવણી સફળ! ${plan.credits || ""} ક્રેડિટ્સ ઉમેરાઈ. નવું બેલેન્સ: ${nextBalance} ક્રેડિટ્સ.`
-          )
-        );
-        if (onSuccess) onSuccess(nextBalance);
+      })
+      .catch(() => {
+        // Gracefully retain cached plans
+      })
+      .finally(() => setLoading(false));
+  }, [visible, isWeb, currentBalance, onSuccess]);
+
+  const handleRefreshNativeWallet = async () => {
+    if (refreshingBalance) return;
+    setRefreshingBalance(true);
+    setError(null);
+    setInfoStatus(null);
+    try {
+      const [w] = await Promise.all([api.wallet(), refreshAuth().catch(() => undefined)]);
+      const nextBal = typeof w?.balance === "number" ? w.balance : localBalance;
+      setLocalBalance(nextBal);
+      setCachedWallet({ balance: nextBal, total_used: w?.total_used ?? 0 });
+      if (nextBal > 0) {
+        onSuccess?.(nextBal);
         onClose();
         return;
       }
+      setInfoStatus(ui("Credit balance refreshed. Still 0 credits remaining.", "ક્રેડિટ બેલેન્સ રિફ્રેશ થયું. હાલ ૦ ક્રેડિટ બાકી છે."));
+    } catch (e: any) {
+      setError(e?.message || ui("Could not refresh balance.", "બેલેન્સ રિફ્રેશ થઈ શક્યું નથી."));
+    } finally {
+      setRefreshingBalance(false);
+    }
+  };
 
-      if (Platform.OS !== "web") {
-        throw new Error(
-          ui(
-            "In-app purchases on this device require Android Google Play or the NyaySetu Pro website.",
-            "આ ડિવાઇસ પર ખરીદી માટે Android Google Play અથવા વેબસાઇટનો ઉપયોગ કરો."
-          )
-        );
-      }
-
+  const handlePurchase = async (plan: any) => {
+    if (!isWeb) return;
+    if (buyingId !== null) return;
+    setBuyingId(plan.id);
+    setError(null);
+    try {
       const res = isWebRazorpayEnabled()
         ? await buyPlanWithWebRazorpay(plan.id, user)
         : await api.purchase(plan.id);
       const balance = typeof res?.balance === "number" ? res.balance : currentBalance;
+      setCachedWallet({ balance, total_used: 0 });
+      void refreshAuth().catch(() => {});
 
       const msg = ui(
         `Payment Successful! ${plan.credits || ""} credits added. New balance: ${balance} credits.`,
         `ચુકવણી સફળ! ${plan.credits || ""} ક્રેડિટ્સ ઉમેરાઈ. નવું બેલેન્સ: ${balance} ક્રેડિટ્સ.`
       );
-      if (Platform.OS === "web" && typeof window !== "undefined") {
+      if (typeof window !== "undefined" && typeof window.alert === "function") {
         window.alert(msg);
       } else {
         Alert.alert(t("successTitle"), msg);
@@ -141,6 +152,8 @@ export function PlanPurchaseModal({
       setBuyingId(null);
     }
   };
+
+  const effectiveBalance = isWeb ? currentBalance : localBalance;
 
   return (
     <Modal
@@ -161,13 +174,19 @@ export function PlanPurchaseModal({
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Ionicons name="diamond" size={20} color="#C5A059" />
+                <Ionicons name={isWeb ? "diamond" : "wallet-outline"} size={20} color="#C5A059" />
                 <Text style={[styles.headerTitle, { color: colors.onSurface }]}>
-                  {ui("Purchase Template Credits", "અરજી ક્રેડિટ્સ ખરીદો")}
+                  {isWeb
+                    ? ui("Purchase Template Credits", "અરજી ક્રેડિટ્સ ખરીદો")
+                    : ui(CREDIT_PURCHASE_INFO_TITLE.en, CREDIT_PURCHASE_INFO_TITLE.gu)}
                 </Text>
               </View>
               <Text style={[styles.headerSub, { color: colors.muted }]}>
-                {ui("You have run out of credits • Choose a plan", "તમારી પાસે ક્રેડિટ સમાપ્ત થઈ ગઈ છે • યોજના પસંદ કરો")}
+                {isWeb
+                  ? ui("You have run out of credits • Choose a plan", "તમારી પાસે ક્રેડિટ સમાપ્ત થઈ ગઈ છે • યોજના પસંદ કરો")
+                  : effectiveBalance <= 0
+                    ? ui("No template credits remaining", "કોઈ અરજી ક્રેડિટ બાકી નથી")
+                    : ui("Account credit balance and usage status", "એકાઉન્ટ ક્રેડિટ બેલેન્સ અને વપરાશ સ્થિતિ")}
               </Text>
             </View>
             <Pressable
@@ -190,8 +209,8 @@ export function PlanPurchaseModal({
             <Ionicons name="wallet-outline" size={16} color={colors.muted} />
             <Text style={{ fontSize: 13, color: colors.muted }}>
               {ui("Current Balance:", "વર્તમાન બેલેન્સ:")}{" "}
-              <Text style={{ fontWeight: "700", color: currentBalance > 0 ? "#10B981" : "#EF4444" }}>
-                {currentBalance} {t("credits")}
+              <Text style={{ fontWeight: "700", color: effectiveBalance > 0 ? "#10B981" : "#EF4444" }}>
+                {effectiveBalance} {t("credits")}
               </Text>
             </Text>
           </View>
@@ -203,27 +222,52 @@ export function PlanPurchaseModal({
             </View>
           )}
 
-          {pendingInfo || (isAndroid && playBilling.pendingMessage) ? (
-            <View style={[styles.balancePill, { backgroundColor: colors.surfaceSecondary, borderColor: colors.brandPrimary, marginBottom: Spacing.md }]}>
-              <Ionicons name="time-outline" size={16} color={colors.brandPrimary} />
-              <Text style={{ fontSize: 12, color: colors.onSurface, flex: 1 }}>
-                {pendingInfo || playBilling.pendingMessage}
-              </Text>
+          {infoStatus ? (
+            <View style={[styles.balancePill, { backgroundColor: colors.surfaceSecondary, borderColor: colors.brandPrimary }]}>
+              <Ionicons name="information-circle-outline" size={16} color={colors.brandPrimary} />
+              <Text style={{ fontSize: 12, color: colors.onSurface, flex: 1 }}>{infoStatus}</Text>
             </View>
           ) : null}
 
-          {isAndroid && playBilling.storeError ? (
-            <View style={[styles.balancePill, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, marginBottom: Spacing.md }]}>
-              <Ionicons name="information-circle-outline" size={16} color={colors.brandPrimary} />
-              <Text style={{ fontSize: 12, color: colors.muted, flex: 1 }}>{playBilling.storeError}</Text>
-              <Pressable onPress={() => void playBilling.reloadProducts()}>
-                <Text style={{ fontSize: 12, fontWeight: "700", color: colors.brandPrimary }}>{ui("Retry", "ફરી પ્રયાસ કરો")}</Text>
+          {!isWeb ? (
+            <View style={{ gap: Spacing.md }}>
+              <View
+                testID="modal-credit-purchase-info"
+                style={[styles.planCard, { borderColor: colors.brandPrimary + "55", backgroundColor: colors.surfaceSecondary }]}
+              >
+                <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 14, marginBottom: 6 }}>
+                  {ui(CREDIT_PURCHASE_INFO_TITLE.en, CREDIT_PURCHASE_INFO_TITLE.gu)}
+                </Text>
+                <Text style={{ color: colors.onSurfaceSecondary, fontSize: 13, lineHeight: 20 }}>
+                  {ui(CREDIT_PURCHASE_INFO_MESSAGE.en, CREDIT_PURCHASE_INFO_MESSAGE.gu)}
+                </Text>
+              </View>
+              <Pressable
+                testID="modal-refresh-wallet"
+                disabled={refreshingBalance}
+                onPress={handleRefreshNativeWallet}
+                style={({ pressed }) => [
+                  styles.buyBtn,
+                  {
+                    backgroundColor: colors.brandPrimary,
+                    paddingVertical: 11,
+                    opacity: refreshingBalance ? 0.6 : pressed ? 0.85 : 1,
+                    flexDirection: "row",
+                    gap: 8,
+                  },
+                ]}
+              >
+                {refreshingBalance ? (
+                  <ActivityIndicator size="small" color={colors.onBrandPrimary} />
+                ) : (
+                  <Ionicons name="refresh-outline" size={16} color={colors.onBrandPrimary} />
+                )}
+                <Text style={[styles.buyBtnText, { color: colors.onBrandPrimary, fontSize: 13 }]}>
+                  {ui("Refresh Balance", "બેલેન્સ રિફ્રેશ કરો")}
+                </Text>
               </Pressable>
             </View>
-          ) : null}
-
-          {/* Plans List */}
-          {loading ? (
+          ) : loading ? (
             <View style={{ padding: Spacing.xl, alignItems: "center" }}>
               <ActivityIndicator size="large" color={colors.brandPrimary} />
               <Text style={{ marginTop: Spacing.md, color: colors.muted, fontSize: 13 }}>
@@ -238,24 +282,11 @@ export function PlanPurchaseModal({
                 </Text>
               ) : (
                 plans.map((p) => {
-                  const isBuying = buyingId === p.id || playBilling.buyingPlanId === p.id;
+                  const isBuying = buyingId === p.id;
                   const priceInRupees = typeof p.price === "number" ? (p.price > 1000 ? p.price / 100 : p.price) : p.price;
                   const pricePerCredit = p.credits ? Math.round(priceInRupees / p.credits) : 0;
-                  const playDisp = isAndroid
-                    ? resolveAndroidPlanDisplay(
-                        p,
-                        playBilling.storeProducts,
-                        playBilling.loadingProducts,
-                        playBilling.storeError,
-                        appLang
-                      )
-                    : null;
-                  const btnDisabled = isAndroid
-                    ? !playDisp?.enabled || buyingId !== null || playBilling.buyingPlanId !== null
-                    : buyingId !== null;
-                  const priceLabel = isAndroid
-                    ? playDisp?.priceLabel || ui("Unavailable", "ઉપલબ્ધ નથી")
-                    : `₹${priceInRupees}`;
+                  const btnDisabled = buyingId !== null;
+                  const priceLabel = `₹${priceInRupees}`;
 
                   return (
                     <View
@@ -265,7 +296,6 @@ export function PlanPurchaseModal({
                         {
                           borderColor: p.popular ? colors.brandPrimary : colors.border,
                           backgroundColor: colors.surfaceSecondary,
-                          opacity: isAndroid && !playDisp?.enabled ? 0.78 : 1,
                         },
                       ]}
                     >
@@ -284,19 +314,14 @@ export function PlanPurchaseModal({
                           <Text style={[styles.planCredits, { color: colors.brandPrimary }]}>
                             {p.credits} {ui("Template Credits", "અરજી ક્રેડિટ્સ")}
                           </Text>
-                          {!isAndroid && pricePerCredit > 0 && (
+                          {pricePerCredit > 0 && (
                             <Text style={{ fontSize: 11, color: colors.muted, marginTop: 2 }}>
                               {ui(`₹${pricePerCredit} per document • Never expires`, `₹${pricePerCredit} પ્રતિ અરજી • ક્યારેય એક્સપાયર નહીં`)}
                             </Text>
                           )}
-                          {isAndroid && playDisp?.statusText ? (
-                            <Text style={{ fontSize: 11, color: colors.muted, marginTop: 2 }}>
-                              {playDisp.statusText}
-                            </Text>
-                          ) : null}
                         </View>
                         <View style={{ alignItems: "flex-end" }}>
-                          <Text style={[styles.planPrice, { color: colors.onSurface, fontSize: isAndroid && !playDisp?.enabled ? 13 : 20 }]}>
+                          <Text style={[styles.planPrice, { color: colors.onSurface, fontSize: 20 }]}>
                             {priceLabel}
                           </Text>
                           <Pressable
@@ -313,9 +338,7 @@ export function PlanPurchaseModal({
                               <ActivityIndicator size="small" color={colors.onBrandPrimary} />
                             ) : (
                               <Text style={[styles.buyBtnText, { color: colors.onBrandPrimary }]}>
-                                {isAndroid && !playDisp?.enabled
-                                  ? ui("Unavailable", "ઉપલબ્ધ નથી")
-                                  : ui("Buy Now", "હવે ખરીદો")}
+                                {ui("Buy Now", "હવે ખરીદો")}
                               </Text>
                             )}
                           </Pressable>
