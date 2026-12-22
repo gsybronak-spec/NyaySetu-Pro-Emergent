@@ -738,6 +738,257 @@ class TestConsumptionAndRazorpaySync(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.mem_db._store["wallets"][self.user_a["id"]]["balance"], 61)
                 self.assertEqual(self.mem_db._store["payment_orders"][other_order_id]["status"], "created")
 
+    async def test_create_order_requires_auth_valid_plan_and_exact_amount(self):
+        """POST /api/create-order & /create-order block unauth, removed plans, and ₹1 amount tampering."""
+        created_calls = []
+
+        async def fake_rzp_create(amount_paise: int, receipt: str, currency: str = "INR", notes=None):
+            created_calls.append({"amount": amount_paise, "currency": currency, "receipt": receipt})
+            return {"id": f"order_std_{len(created_calls)}", "amount": amount_paise, "currency": currency}
+
+        transport = ASGITransport(app=server.app)
+        with patch.object(server, "RAZORPAY_KEY_ID", "rzp_test_key_123"), \
+             patch.object(server, "RAZORPAY_KEY_SECRET", "rzp_test_sec_123"), \
+             patch.object(server, "_razorpay_create_order", side_effect=fake_rzp_create):
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                # 1. Unauthenticated order creation blocked on both routes
+                for route in ("/api/create-order", "/create-order"):
+                    r_unauth = await client.post(
+                        route,
+                        json={"amount": 29900, "currency": "INR", "plan_id": "plan_299"},
+                    )
+                    self.assertEqual(r_unauth.status_code, 401)
+
+                # 2. Missing plan_id -> 400
+                r_no_plan = await client.post(
+                    "/api/create-order",
+                    headers=self._auth(self.token_a),
+                    json={"amount": 29900, "currency": "INR"},
+                )
+                self.assertEqual(r_no_plan.status_code, 400)
+
+                # 3. Removed plan_999 -> 404
+                r_removed = await client.post(
+                    "/api/create-order",
+                    headers=self._auth(self.token_a),
+                    json={"amount": 99900, "currency": "INR", "plan_id": "plan_999"},
+                )
+                self.assertEqual(r_removed.status_code, 404)
+
+                # 4. ₹1 (100 paise) tampering for plan_499 -> 400
+                r_tamper = await client.post(
+                    "/api/create-order",
+                    headers=self._auth(self.token_a),
+                    json={"amount": 100, "currency": "INR", "plan_id": "plan_499"},
+                )
+                self.assertEqual(r_tamper.status_code, 400)
+
+                # 5. Non-INR currency -> 400
+                r_usd = await client.post(
+                    "/api/create-order",
+                    headers=self._auth(self.token_a),
+                    json={"amount": 29900, "currency": "USD", "plan_id": "plan_299"},
+                )
+                self.assertEqual(r_usd.status_code, 400)
+                self.assertEqual(len(created_calls), 0)
+
+                # 6. Valid authenticated create-order stores authoritative amount & user_id
+                r_ok = await client.post(
+                    "/api/create-order",
+                    headers=self._auth(self.token_a),
+                    json={"amount": 29900, "currency": "INR", "plan_id": "plan_299"},
+                )
+                self.assertEqual(r_ok.status_code, 200)
+                oid = r_ok.json()["order_id"]
+                stored = self.mem_db._store["payment_orders"][oid]
+                self.assertEqual(stored["user_id"], self.user_a["id"])
+                self.assertEqual(stored["amount_paise"], 29900)
+                self.assertEqual(stored["plan_id"], "plan_299")
+
+    async def test_tampered_order_amount_and_orphan_order_rejected(self):
+        """Underpaid orders, orphaned userless orders, and underpaid webhooks grant 0 credits."""
+        self.mem_db._store["payment_orders"] = {
+            "order_underpaid_499": {
+                "id": "order_underpaid_499",
+                "user_id": self.user_a["id"],
+                "plan_id": "plan_499",
+                "amount": 100,
+                "amount_paise": 100,
+                "currency": "INR",
+                "status": "created",
+            },
+            "order_orphan": {
+                "id": "order_orphan",
+                "user_id": None,
+                "plan_id": "plan_299",
+                "amount": 29900,
+                "currency": "INR",
+                "status": "created",
+            },
+        }
+        sig_under = self._sign_checkout("order_underpaid_499", "pay_under_1")
+        sig_orphan = self._sign_checkout("order_orphan", "pay_orphan_1")
+        wh_under = json.dumps(
+            {
+                "event": "payment.captured",
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "id": "pay_under_1",
+                            "order_id": "order_underpaid_499",
+                            "amount": 100,
+                            "currency": "INR",
+                            "status": "captured",
+                        }
+                    }
+                },
+            }
+        ).encode()
+
+        transport = ASGITransport(app=server.app)
+        with patch.object(server, "RAZORPAY_KEY_ID", "rzp_test_key_123"), \
+             patch.object(server, "RAZORPAY_KEY_SECRET", "rzp_test_sec_123"), \
+             patch.object(server, "RAZORPAY_WEBHOOK_SECRET", "rzp_wh_sec_123"):
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                r1 = await client.post(
+                    "/api/payments/razorpay/verify",
+                    headers=self._auth(self.token_a),
+                    json={"plan_id": "plan_499", "order_id": "order_underpaid_499", "payment_id": "pay_under_1", "signature": sig_under},
+                )
+                r2 = await client.post(
+                    "/api/verify-payment",
+                    headers=self._auth(self.token_a),
+                    json={"razorpay_order_id": "order_underpaid_499", "razorpay_payment_id": "pay_under_1", "razorpay_signature": sig_under},
+                )
+                r_orph = await client.post(
+                    "/api/verify-payment",
+                    headers=self._auth(self.token_a),
+                    json={"razorpay_order_id": "order_orphan", "razorpay_payment_id": "pay_orphan_1", "razorpay_signature": sig_orphan},
+                )
+                r_wh = await client.post(
+                    "/api/payments/razorpay/webhook",
+                    headers={"X-Razorpay-Signature": self._sign_webhook(wh_under)},
+                    content=wh_under,
+                )
+                self.assertEqual(r1.status_code, 400)
+                self.assertEqual(r2.status_code, 400)
+                self.assertEqual(r_orph.status_code, 403)
+                self.assertEqual(r_wh.status_code, 200)
+                self.assertFalse(r_wh.json()["handled"])
+                self.assertEqual(self.mem_db._store["wallets"][self.user_a["id"]]["balance"], 10)
+
+    async def test_nested_webhook_payload_and_second_payment_on_same_order_blocked(self):
+        """Supports live payload.payment.entity webhooks and blocks a second payment_id on the same order."""
+        self.mem_db._store["payment_orders"] = {
+            "order_nested_1": {
+                "id": "order_nested_1",
+                "user_id": self.user_a["id"],
+                "plan_id": "single",
+                "amount": 900,
+                "amount_paise": 900,
+                "currency": "INR",
+                "status": "created",
+            },
+            "order_race_299": {
+                "id": "order_race_299",
+                "user_id": self.user_a["id"],
+                "plan_id": "plan_299",
+                "amount": 29900,
+                "amount_paise": 29900,
+                "currency": "INR",
+                "status": "created",
+            },
+        }
+        nested_wh = json.dumps(
+            {
+                "event": "payment.captured",
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "id": "pay_nested_1",
+                            "order_id": "order_nested_1",
+                            "amount": 900,
+                            "currency": "INR",
+                            "status": "captured",
+                        }
+                    }
+                },
+            }
+        ).encode()
+        second_wh = json.dumps(
+            {
+                "event": "payment.captured",
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "id": "pay_nested_2",
+                            "order_id": "order_nested_1",
+                            "amount": 900,
+                            "currency": "INR",
+                            "status": "captured",
+                        }
+                    }
+                },
+            }
+        ).encode()
+        sig_second = self._sign_checkout("order_nested_1", "pay_nested_2")
+        sig_race_a = self._sign_checkout("order_race_299", "pay_race_a")
+        sig_race_b = self._sign_checkout("order_race_299", "pay_race_b")
+
+        transport = ASGITransport(app=server.app)
+        with patch.object(server, "RAZORPAY_KEY_ID", "rzp_test_key_123"), \
+             patch.object(server, "RAZORPAY_KEY_SECRET", "rzp_test_sec_123"), \
+             patch.object(server, "RAZORPAY_WEBHOOK_SECRET", "rzp_wh_sec_123"):
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                # 1. Nested Razorpay webhook settles single pack (+1 credit -> 11)
+                r_wh1 = await client.post(
+                    "/api/payments/razorpay/webhook",
+                    headers={"X-Razorpay-Signature": self._sign_webhook(nested_wh)},
+                    content=nested_wh,
+                )
+                self.assertEqual(r_wh1.status_code, 200)
+                self.assertTrue(r_wh1.json()["handled"])
+                self.assertEqual(r_wh1.json()["balance"], 11)
+
+                # 2. Second distinct payment_id on the already-settled order is rejected everywhere
+                r_v_dup = await client.post(
+                    "/api/payments/razorpay/verify",
+                    headers=self._auth(self.token_a),
+                    json={"plan_id": "single", "order_id": "order_nested_1", "payment_id": "pay_nested_2", "signature": sig_second},
+                )
+                r_vp_dup = await client.post(
+                    "/api/verify-payment",
+                    headers=self._auth(self.token_a),
+                    json={"razorpay_order_id": "order_nested_1", "razorpay_payment_id": "pay_nested_2", "razorpay_signature": sig_second},
+                )
+                r_wh2 = await client.post(
+                    "/api/payments/razorpay/webhook",
+                    headers={"X-Razorpay-Signature": self._sign_webhook(second_wh)},
+                    content=second_wh,
+                )
+                self.assertEqual(r_v_dup.status_code, 409)
+                self.assertEqual(r_vp_dup.status_code, 409)
+                self.assertEqual(r_wh2.status_code, 200)
+                self.assertFalse(r_wh2.json()["handled"])
+                self.assertEqual(self.mem_db._store["wallets"][self.user_a["id"]]["balance"], 11)
+
+                # 3. Concurrent two distinct payment_ids racing on the same order credit AT MOST ONCE (+51 -> 62)
+                ra, rb = await asyncio.gather(
+                    client.post(
+                        "/api/payments/razorpay/verify",
+                        headers=self._auth(self.token_a),
+                        json={"plan_id": "plan_299", "order_id": "order_race_299", "payment_id": "pay_race_a", "signature": sig_race_a},
+                    ),
+                    client.post(
+                        "/api/verify-payment",
+                        headers=self._auth(self.token_a),
+                        json={"razorpay_order_id": "order_race_299", "razorpay_payment_id": "pay_race_b", "razorpay_signature": sig_race_b},
+                    ),
+                )
+                statuses = sorted([ra.status_code, rb.status_code])
+                self.assertEqual(statuses, [200, 409])
+                self.assertEqual(self.mem_db._store["wallets"][self.user_a["id"]]["balance"], 62)
+
 
 if __name__ == "__main__":
     unittest.main()
