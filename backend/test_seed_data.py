@@ -8515,6 +8515,316 @@ Place : {{place}}
 
 {{advocate_signature_text}}""",
     },
+    {
+        "id": "sogandnamu_nakal_mate",
+        "name_en": "Affidavit for Obtaining Certified / Uncertified Copy",
+        "name_gu": "સોગંદનામું – પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા માટે",
+        "category": "General",
+        "categories": ["Civil", "Criminal", "General"],
+        "status": "published",
+        "aliases": [
+            "sogandnamu_nakal_mate",
+            "sogandnamu_nakal_mate_gu",
+            "sogandnamu_nakal_mate_en",
+            "affidavit_copy_application",
+            "affidavit_for_copy",
+            "affidavit_certified_uncertified_copy",
+            "સોગંદનામું – પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા માટે",
+            "સોગંદનામું - પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા માટે",
+            "પ્રમાણિત અપ્રમાણિત નકલ સોગંદનામું",
+            "નકલ મેળવવા માટેનું સોગંદનામું",
+            "sogandnamu nakal mate",
+        ],
+        "fields": [
+            {
+                "key": "court_name",
+                "label_en": "Name of Court",
+                "label_gu": "કોર્ટનું નામ",
+                "type": "select",
+                "required": True,
+                "source": "case_court",
+                "mode": ["saved_case", "direct_template"],
+                "options": [],
+            },
+            {
+                "key": "district",
+                "label_en": "District",
+                "label_gu": "જિલ્લો",
+                "type": "select",
+                "required": True,
+                "source": "case_district",
+                "mode": ["saved_case", "direct_template"],
+                "options": [],
+            },
+            {
+                "key": "taluka",
+                "label_en": "Taluka (Optional)",
+                "label_gu": "તાલુકો (વૈકલ્પિક)",
+                "type": "select",
+                "required": False,
+                "source": "case_taluka",
+                "mode": ["saved_case", "direct_template"],
+                "options": [],
+            },
+            {
+                "key": "case_type",
+                "label_en": "Case Type",
+                "label_gu": "કેસનો પ્રકાર",
+                "type": "select",
+                "required": True,
+                "source": "case_type",
+                "mode": ["saved_case", "direct_template"],
+                "options": [
+                    {"value": "civil_suit", "label_en": "Civil Suit", "label_gu": "સિવિલ સૂટ"},
+                    {"value": "regular_civil_suit", "label_en": "Regular Civil Suit", "label_gu": "રેગ્યુલર સિવિલ સૂટ"},
+                    {"value": "special_civil_suit", "label_en": "Special Civil Suit", "label_gu": "સ્પેશિયલ સિવિલ સૂટ"},
+                    {"value": "commercial_suit", "label_en": "Commercial Suit", "label_gu": "કોમર્શિયલ સૂટ"},
+                    {"value": "execution", "label_en": "Execution", "label_gu": "એક્ઝિક્યુશન"},
+                    {"value": "misc_civil_app", "label_en": "Miscellaneous Civil Application", "label_gu": "મિસલેનિયસ સિવિલ અરજી"},
+                    {"value": "criminal_case", "label_en": "Criminal Case", "label_gu": "ક્રિમિનલ કેસ"},
+                    {"value": "criminal_complaint", "label_en": "Criminal Complaint", "label_gu": "ક્રિમિનલ ફરિયાદ"},
+                    {"value": "criminal_misc_app", "label_en": "Criminal Miscellaneous Application", "label_gu": "ક્રિમિનલ મિસ. અરજી"},
+                    {"value": "sessions_case", "label_en": "Sessions Case", "label_gu": "સેશન્સ કેસ"},
+                    {"value": "summons_case", "label_en": "Summons Case", "label_gu": "સમન્સ કેસ"},
+                    {"value": "warrant_case", "label_en": "Warrant Case", "label_gu": "વોરંટ કેસ"},
+                    {"value": "other", "label_en": "Other", "label_gu": "અન્ય"},
+                ],
+            },
+            {
+                "key": "case_number",
+                "label_en": "Case Number",
+                "label_gu": "કેસ નંબર",
+                "type": "text",
+                "required": True,
+                "source": "case_number",
+                "mode": ["saved_case", "direct_template"],
+                "placeholder": "દા.ત. ૧૦૧/૨૦૨૬",
+                "placeholder_en": "e.g. 101/2026",
+            },
+            {
+                "key": "party_1_role",
+                "label_en": "Role of Party 1",
+                "label_gu": "પક્ષકાર-1ની ભૂમિકા",
+                "type": "radio",
+                "required": True,
+                "default": "ફરિયાદી",
+                "options": [
+                    {"value": "ફરિયાદી", "label_en": "Complainant", "label_gu": "ફરિયાદી"},
+                    {"value": "અરજદાર", "label_en": "Applicant", "label_gu": "અરજદાર"},
+                    {"value": "વાદી", "label_en": "Plaintiff", "label_gu": "વાદી"},
+                ],
+            },
+            {
+                "key": "party_1_name",
+                "label_en": "Name of Party 1",
+                "label_gu": "પક્ષકાર-1નું નામ",
+                "type": "text",
+                "required": True,
+                "source": "case_party_name",
+                "mode": ["saved_case", "direct_template"],
+                "placeholder": "પક્ષકાર-1નું પૂરું નામ",
+                "placeholder_en": "Full name of Party 1",
+            },
+            {
+                "key": "party_2_role",
+                "label_en": "Role of Party 2",
+                "label_gu": "પક્ષકાર-2ની ભૂમિકા",
+                "type": "radio",
+                "required": True,
+                "default": "આરોપી",
+                "options": [
+                    {"value": "આરોપી", "label_en": "Accused", "label_gu": "આરોપી"},
+                    {"value": "સામાવાળા", "label_en": "Respondent", "label_gu": "સામાવાળા"},
+                    {"value": "પ્રતિવાદી", "label_en": "Defendant", "label_gu": "પ્રતિવાદી"},
+                ],
+            },
+            {
+                "key": "party_2_name",
+                "label_en": "Name of Party 2",
+                "label_gu": "પક્ષકાર-2નું નામ",
+                "type": "text",
+                "required": True,
+                "source": "case_opposite_party_name",
+                "mode": ["saved_case", "direct_template"],
+                "placeholder": "પક્ષકાર-2નું પૂરું નામ",
+                "placeholder_en": "Full name of Party 2",
+            },
+            {
+                "key": "deponent_name",
+                "label_en": "Name of Deponent",
+                "label_gu": "સોગંદનામું કરનારનું નામ",
+                "type": "text",
+                "required": True,
+                "placeholder": "સોગંદનામું કરનારનું પૂરું નામ",
+                "placeholder_en": "Enter full name of deponent",
+            },
+            {
+                "key": "age",
+                "label_en": "Age",
+                "label_gu": "ઉંમર",
+                "type": "number",
+                "required": True,
+                "placeholder": "દા.ત. ૩૫",
+                "placeholder_en": "e.g. 35",
+            },
+            {
+                "key": "address",
+                "label_en": "Address",
+                "label_gu": "સરનામું",
+                "type": "text",
+                "required": True,
+                "placeholder": "પૂરું રહેઠાણનું સરનામું",
+                "placeholder_en": "Enter residential address",
+            },
+            {
+                "key": "copy_type",
+                "label_en": "Type of Copy",
+                "label_gu": "નકલનો પ્રકાર",
+                "type": "radio",
+                "required": True,
+                "default": "certified",
+                "options": [
+                    {"value": "certified", "label_en": "Certified", "label_gu": "પ્રમાણિત"},
+                    {"value": "uncertified", "label_en": "Uncertified", "label_gu": "અપ્રમાણિત"},
+                ],
+            },
+            {
+                "key": "copy_purpose",
+                "label_en": "Purpose of Copy",
+                "label_gu": "નકલ માંગવાનું કારણ",
+                "type": "select",
+                "required": True,
+                "options": [
+                    {"value": "study", "label_en": "For study purposes", "label_gu": "અભ્યાસ અર્થે"},
+                    {"value": "judicial_proceedings", "label_en": "For judicial proceedings", "label_gu": "ન્યાયિક કાર્યવાહી અર્થે"},
+                    {"value": "appeal_submission", "label_en": "For submission in appeal proceedings", "label_gu": "અપીલના કામે રજૂ કરવા સારું"},
+                    {"value": "study_and_appeal", "label_en": "For study as well as filing an appeal", "label_gu": "અભ્યાસ તેમજ અપીલ દાખલ કરવા સારું"},
+                    {"value": "other", "label_en": "Other", "label_gu": "અન્ય"},
+                ],
+            },
+            {
+                "key": "date",
+                "label_en": "Date of Application",
+                "label_gu": "તારીખ",
+                "type": "date",
+                "required": True,
+                "default": "today",
+            },
+            {
+                "key": "place",
+                "label_en": "Place",
+                "label_gu": "સ્થળ",
+                "type": "text",
+                "required": False,
+                "placeholder": "તાલુકા અને જીલ્લા માંથી આપોઆપ આવશે",
+                "placeholder_en": "Auto-filled from Taluka & District",
+            },
+            {
+                "key": "deponent_signature_name",
+                "label_en": "Deponent Name",
+                "label_gu": "નામ",
+                "type": "text",
+                "required": False,
+                "placeholder": "સોગંદનામું કરનારના નામમાંથી આપોઆપ આવશે",
+                "placeholder_en": "Auto-filled from Name of Deponent",
+            },
+            {
+                "key": "mobile_number",
+                "label_en": "Mobile Number",
+                "label_gu": "મોબાઇલ નંબર",
+                "type": "mobile",
+                "required": False,
+                "placeholder": "દા.ત. 9876543210",
+                "placeholder_en": "e.g. 9876543210",
+            },
+        ],
+        "settings": {
+            "page_size": "A4",
+            "margin_top_cm": 2.0,
+            "margin_bottom_cm": 2.0,
+            "margin_left_cm": 4.0,
+            "margin_right_cm": 4.0,
+            "gujarati_font": "LohitGujarati",
+            "gujarati_font_docx": "Lohit Gujarati",
+            "english_font": "Times-Roman",
+            "english_font_docx": "Times New Roman",
+            "body_size": 13,
+            "heading_size": 15,
+            "body_size_en": 13,
+            "heading_size_en": 15,
+            "line_spacing": 18.0,
+            "line_spacing_en": 16.5,
+            "paragraph_spacing": 5.0,
+            "first_line_indent_pt": 28.35,
+            "block_align": [
+                {"prefix": "મુકામ:", "align": "center", "bold": True, "indent": False},
+                {"prefix": "Place:", "position": 2, "align": "center", "bold": True, "indent": False},
+                {"prefix": "AFFIDAVIT", "align": "center", "bold": True, "underline": True, "indent": False},
+            ],
+        },
+        "content_gu": """મહેરબાન {{court_name}} સાહેબશ્રીની કોર્ટમાં,
+
+મુકામ: {{taluka_place}}
+
+{{case_type}} નં.: {{case_number}}
+
+{{party_1_role}}: {{party_1_name}}
+
+વિરુદ્ધ
+
+{{party_2_role}}: {{party_2_name}}
+
+સોગંદનામું
+
+આથી અમો સોગંદનામું કરનાર {{deponent_name}} ઉ.વ. {{age}} રહે. {{address}}, અમારા ધર્મના સોગંદ લઈ આ સોગંદનામું કરીએ છીએ કે:
+
+સદર કામમાં અમો સોગંદનામું કરનારને ઉપરોક્ત કામની સહી-સિક્કાવાળી {{copy_type_label}} નકલ {{copy_purpose_text}} જોઈતી હોય, પરંતુ સદર કામમાં અમારું વકીલાતનામું ન હોય. સદર કામની {{copy_type_label}} નકલ મેળવવા માટે હાલનું આ સોગંદનામું કરવાની ઉપસ્થિતિ થયેલ છે.
+
+ઉપરોક્ત જણાવેલ હકીકતો સાચી અને ખરી છે. ખોટું સોગંદનામું કરવું તે ગુનો બને છે, જે અમો જાણીએ છીએ.
+
+જે {{copy_type_label}} નકલ પૂરતું આ સોગંદનામું કરેલ છે.
+
+તારીખ: {{date}}
+
+સ્થળ: {{place}}
+
+સોગંદનામું કરનારની સહી
+
+{{deponent_name}}
+
+{{mobile_number}}""",
+        "content_en": """IN THE COURT OF THE HON'BLE {{court_name}}
+
+Place: {{taluka_place}}
+
+{{case_type}} No.: {{case_number}}
+
+{{party_1_role}}: {{party_1_name}}
+
+Versus
+
+{{party_2_role}}: {{party_2_name}}
+
+AFFIDAVIT
+
+I, the deponent {{deponent_name}}, aged {{age}} years, residing at {{address}}, do hereby solemnly affirm and state on oath as follows:
+
+That I, the deponent, require a duly signed and sealed {{copy_type_label}} copy of the above-mentioned matter {{copy_purpose_text}}. However, no Vakalatnama (power of attorney/authority of an advocate) is filed on my behalf in the said matter. Therefore, I am submitting this affidavit for obtaining the {{copy_type_label}} copy of the said matter.
+
+I state that the facts mentioned above are true and correct to the best of my knowledge. I am aware that making a false affidavit constitutes an offence.
+
+This affidavit is made only for obtaining the {{copy_type_label}} copy.
+
+Date: {{date}}
+
+Place: {{place}}
+
+Signature of the Deponent
+
+{{deponent_name}}
+
+{{mobile_number}}""",
+    },
 ]
 
 # Template-level page-size defaults (admin-controlled via template settings).

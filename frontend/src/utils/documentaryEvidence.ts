@@ -10,6 +10,7 @@ export interface RolePair {
 
 export const DASTAVEJI_PURAVA_LIST_TEMPLATE_ID = "dastaveji_purava_list";
 export const WITHDRAW_PURSHIS_TEMPLATE_ID = "withdraw_purshis";
+export const SOGANDNAMU_NAKAL_MATE_TEMPLATE_ID = "sogandnamu_nakal_mate";
 
 const EVIDENCE_ROLE_MAP: Record<string, RolePair> = {
   complainant: { gu: "ફરિયાદી", en: "Complainant" },
@@ -56,6 +57,70 @@ export function isWithdrawPurshisTemplate(templateId?: string | null): boolean {
     clean === "withdrawal_purshis" ||
     clean === "widraw_purshish"
   );
+}
+
+export function isSogandnamuNakalMateTemplate(templateId?: string | null): boolean {
+  if (!templateId) return false;
+  const clean = String(templateId).trim().replace(/_(gu|en)$/, "");
+  return (
+    clean === SOGANDNAMU_NAKAL_MATE_TEMPLATE_ID ||
+    clean === "affidavit_copy_application" ||
+    clean === "affidavit_for_copy" ||
+    clean === "affidavit_certified_uncertified_copy"
+  );
+}
+
+const COPY_TYPE_LABEL_MAP: Record<string, RolePair> = {
+  certified: { gu: "પ્રમાણિત", en: "Certified" },
+  "પ્રમાણિત": { gu: "પ્રમાણિત", en: "Certified" },
+  uncertified: { gu: "અપ્રમાણિત", en: "Uncertified" },
+  "અપ્રમાણિત": { gu: "અપ્રમાણિત", en: "Uncertified" },
+};
+
+const COPY_PURPOSE_LABEL_MAP: Record<string, RolePair> = {
+  study: { gu: "અભ્યાસ અર્થે", en: "for study purposes" },
+  "અભ્યાસ અર્થે": { gu: "અભ્યાસ અર્થે", en: "for study purposes" },
+  "for study purposes": { gu: "અભ્યાસ અર્થે", en: "for study purposes" },
+  judicial_proceedings: { gu: "ન્યાયિક કાર્યવાહી અર્થે", en: "for judicial proceedings" },
+  "ન્યાયિક કાર્યવાહી અર્થે": { gu: "ન્યાયિક કાર્યવાહી અર્થે", en: "for judicial proceedings" },
+  "for judicial proceedings": { gu: "ન્યાયિક કાર્યવાહી અર્થે", en: "for judicial proceedings" },
+  appeal_submission: { gu: "અપીલના કામે રજૂ કરવા સારું", en: "for submission in appeal proceedings" },
+  "અપીલના કામે રજૂ કરવા સારું": { gu: "અપીલના કામે રજૂ કરવા સારું", en: "for submission in appeal proceedings" },
+  "for submission in appeal proceedings": { gu: "અપીલના કામે રજૂ કરવા સારું", en: "for submission in appeal proceedings" },
+  study_and_appeal: { gu: "અભ્યાસ તેમજ અપીલ દાખલ કરવા સારું", en: "for study as well as filing an appeal" },
+  "અભ્યાસ તેમજ અપીલ દાખલ કરવા સારું": { gu: "અભ્યાસ તેમજ અપીલ દાખલ કરવા સારું", en: "for study as well as filing an appeal" },
+  "for study as well as filing an appeal": { gu: "અભ્યાસ તેમજ અપીલ દાખલ કરવા સારું", en: "for study as well as filing an appeal" },
+};
+
+export function resolveCopyTypeLabel(copyType: unknown, language: "en" | "gu"): string {
+  const raw = String(copyType ?? "").trim();
+  if (!raw) return "";
+  const pair = COPY_TYPE_LABEL_MAP[raw] || COPY_TYPE_LABEL_MAP[raw.toLowerCase()];
+  if (!pair) return raw;
+  return language === "gu" ? pair.gu : pair.en;
+}
+
+export function resolveCopyPurposeText(
+  purpose: unknown,
+  customPurpose: unknown,
+  language: "en" | "gu"
+): string {
+  const raw = String(purpose ?? "").trim();
+  if (!raw) return "";
+  const low = raw.toLowerCase();
+  if (low === "other" || raw === "અન્ય") {
+    const custom = String(customPurpose ?? "").trim();
+    if (!custom) return "";
+    if (language === "gu") return custom;
+    const lowC = custom.toLowerCase();
+    if (lowC.startsWith("for ") || lowC.startsWith("to ")) {
+      return custom[0].toLowerCase() + custom.slice(1);
+    }
+    return `for the purpose of ${custom}`;
+  }
+  const pair = COPY_PURPOSE_LABEL_MAP[raw] || COPY_PURPOSE_LABEL_MAP[low];
+  if (!pair) return raw;
+  return language === "gu" ? pair.gu : pair.en;
 }
 
 export function createEmptyEvidenceRow(): EvidenceItemRow {

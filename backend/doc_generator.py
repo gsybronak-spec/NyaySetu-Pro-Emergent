@@ -770,7 +770,7 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
             or (t_gu and line == t_gu)
             or is_upper_en
             or (curr_non_idx == title_idx)
-            or line.strip() in ("ક્લોઝિંગ પુરસીસ", "CLOSING PURSHISH")
+            or line.strip() in ("ક્લોઝિંગ પુરસીસ", "CLOSING PURSHISH", "સોગંદનામું", "AFFIDAVIT")
         )
 
         # 5. Date & Place
@@ -779,7 +779,7 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
         is_next_signature = bool(
             next_line_str
             and (
-                re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ\.?|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|ની\s*સહી\.?|'s\s+Signature\.?|Signature\.?|સહી\s*[/:]|Sign\s*[/:])$", next_line_str, re.IGNORECASE)
+                re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ\.?|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|ની\s*સહી\.?|'s\s+Signature\.?|Signature\.?|Signature\s+of\s+(?:the\s+)?Deponent\.?|સહી\s*[/:]|Sign\s*[/:])$", next_line_str, re.IGNORECASE)
                 or next_line_str.startswith("Advocate for")
                 or next_line_str.startswith("Advocate")
             )
@@ -819,7 +819,7 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
             is_signature = bool(
                 (
                     (is_dash_line and is_next_signature)
-                    or re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ\.?|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|ની\s*સહી\.?|'s\s+Signature\.?|Signature\.?|સહી\s*[/:]|Sign\s*[/:])$", line, re.IGNORECASE)
+                    or re.search(r"(?:Advocate\s+(?:for|of|to)|Advocate|ના\s+એડવોકેટ\.?|તરફે\s+એડવોકેટ|તરફે\s+વકીલ|એડવોકેટ\s+શ્રી|\(સહી\)|ની\s*સહી\.?|'s\s+Signature\.?|Signature\.?|Signature\s+of\s+(?:the\s+)?Deponent\.?|સહી\s*[/:]|Sign\s*[/:])$", line, re.IGNORECASE)
                     or line.startswith("Advocate for")
                     or line.startswith("Advocate")
                 )
@@ -827,6 +827,8 @@ def build_blocks(content: str, title_en: str = "", title_gu: str = "",
                 and not line.startswith("આથી")
                 and len(line) < 80
             )
+            if is_signature and curr_non_idx >= len(nonempty_lines) - 5 and re.search(r"^(?:સોગંદનામું\s+કરનારની\s+સહી|Signature\s+of\s+(?:the\s+)?Deponent)\.?$", line, re.IGNORECASE):
+                in_signature_block = True
 
         # 7. Parties (around versus before title)
         is_party = (
@@ -1043,6 +1045,8 @@ def render_template(content_template: str, values: dict) -> str:
         or "આંક પાડવા બાબત" in result
         or "regarding marking the document(s) as exhibit(s)" in result.lower()
         or "marking the document" in result.lower()
+        or "સોગંદનામું કરનારની સહી" in result
+        or "signature of the deponent" in result.lower()
     ):
         result = re.sub(r"\{\{[^}]+\}\}", "", result)
     else:
@@ -3275,12 +3279,25 @@ def generate_pdf_detailed(blocks: list, language: str = "en", settings: dict = N
     r_content = raw_content or s.get("raw_content", "")
     r_ctx = ctx or s.get("ctx")
 
-    # Check if this document is a Vakalatnama (Civil or Criminal)
+    # Check if this document is a Vakalatnama (Civil or Criminal) — never misclassify
+    # non-Vakalatnama templates (e.g., Copy Affidavit stating "no Vakalatnama is filed")
+    is_vak_tid = tid in (
+        "vakilatnama_civil", "vakilatnama_criminal", "vakilatnama", "vakalatnama",
+        "vakilatnama_civil_gu", "vakilatnama_civil_en",
+        "vakilatnama_criminal_gu", "vakilatnama_criminal_en",
+    )
+    is_non_vak_tid = bool(tid) and not is_vak_tid and not s.get("is_vakalatnama")
     is_vak = (
-        tid in ("vakilatnama_civil", "vakilatnama_criminal", "vakilatnama", "vakalatnama")
-        or s.get("is_vakalatnama")
-        or any(b.get("section") == "title" and ("વકીલાતનામું" in (b.get("text") or "") or "VAKALATNAMA" in (b.get("text") or "")) for b in blocks)
-        or ("વકીલાતનામું" in (r_content or "") or "VAKALATNAMA" in (r_content or "").upper())
+        not is_non_vak_tid
+        and (
+            is_vak_tid
+            or s.get("is_vakalatnama")
+            or any(b.get("section") == "title" and ("વકીલાતનામું" in (b.get("text") or "") or "VAKALATNAMA" in (b.get("text") or "")) for b in blocks)
+            or (
+                ("વકીલાતનામું" in (r_content or "") or "VAKALATNAMA" in (r_content or "").upper())
+                and not any(b.get("section") == "title" and ("સોગંદનામું" in (b.get("text") or "") or "AFFIDAVIT" in (b.get("text") or "").upper()) for b in blocks)
+            )
+        )
     )
 
     if is_vak:

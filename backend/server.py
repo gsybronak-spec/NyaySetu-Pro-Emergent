@@ -134,6 +134,7 @@ CANONICAL_TEMPLATE_IDS = [
     "fs_right_reopen_application",
     "dastaveji_purava_list",
     "withdraw_purshis",
+    "sogandnamu_nakal_mate",
 ]
 
 TEMPLATE_CANONICAL_MAP = {
@@ -260,6 +261,18 @@ TEMPLATE_CANONICAL_MAP = {
     "વિડ્રો પુરશીસ": "withdraw_purshis",
     "વિથડ્રો પુરસીસ": "withdraw_purshis",
     "કેસ પાછો ખેંચવા પુરસીસ": "withdraw_purshis",
+
+    # Affidavit for Certified / Uncertified Copy variants
+    "sogandnamu_nakal_mate_gu": "sogandnamu_nakal_mate",
+    "sogandnamu_nakal_mate_en": "sogandnamu_nakal_mate",
+    "affidavit_copy_application": "sogandnamu_nakal_mate",
+    "affidavit_for_copy": "sogandnamu_nakal_mate",
+    "affidavit_certified_uncertified_copy": "sogandnamu_nakal_mate",
+    "સોગંદનામું – પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા માટે": "sogandnamu_nakal_mate",
+    "સોગંદનામું - પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા માટે": "sogandnamu_nakal_mate",
+    "પ્રમાણિત અપ્રમાણિત નકલ સોગંદનામું": "sogandnamu_nakal_mate",
+    "નકલ મેળવવા માટેનું સોગંદનામું": "sogandnamu_nakal_mate",
+    "sogandnamu nakal mate": "sogandnamu_nakal_mate",
 }
 
 def resolve_canonical_template_id(template_id: str) -> str:
@@ -504,6 +517,7 @@ _SETTING_DEFAULTS = {
         "warrant_no_hath_bido_apvani_arji",
         "dastaveji_purava_list",
         "withdraw_purshis",
+        "sogandnamu_nakal_mate",
     ],
 }
 _SETTING_DESCRIPTIONS = {
@@ -4321,6 +4335,17 @@ def _get_canonical_withdraw_purshis_template() -> Optional[dict]:
     return next((t for t in TEMPLATES if t.get("id") == "withdraw_purshis"), None)
 
 
+def _get_canonical_sogandnamu_nakal_mate_template() -> Optional[dict]:
+    try:
+        from test_seed_data import TEMPLATES as _TEST_TPLS
+        match = next((t for t in _TEST_TPLS if t.get("id") == "sogandnamu_nakal_mate"), None)
+        if match:
+            return match
+    except Exception:
+        pass
+    return next((t for t in TEMPLATES if t.get("id") == "sogandnamu_nakal_mate"), None)
+
+
 
 
 async def _ensure_seed_complete() -> None:
@@ -5109,6 +5134,30 @@ async def _ensure_seed_complete() -> None:
                             update_dict["status"] = "published"
                         if update_dict:
                             await doc_ref_wp.update(update_dict)
+                            invalidate_published_templates_cache()
+            if "sogandnamu_nakal_mate" not in deleted_ids:
+                doc_ref_sn = db.collection("templates").document("sogandnamu_nakal_mate")
+                snap_sn = await doc_ref_sn.get()
+                sn_seed = _get_canonical_sogandnamu_nakal_mate_template()
+                if sn_seed:
+                    if not snap_sn.exists:
+                        await doc_ref_sn.set({
+                            **sn_seed,
+                            "status": "published",
+                            "updated_at": now().isoformat(),
+                            "created_at": now().isoformat(),
+                        })
+                        invalidate_published_templates_cache()
+                    else:
+                        cur_sn = snap_sn.to_dict()
+                        update_dict = {}
+                        for fld in ("content_gu", "content_en", "settings", "fields", "category", "categories", "name_gu", "name_en", "aliases"):
+                            if cur_sn.get(fld) != sn_seed.get(fld):
+                                update_dict[fld] = sn_seed.get(fld)
+                        if cur_sn.get("status") != "published":
+                            update_dict["status"] = "published"
+                        if update_dict:
+                            await doc_ref_sn.update(update_dict)
                             invalidate_published_templates_cache()
     except Exception as e:
         logger.warning(f"Could not heal templates in db: {e}")
@@ -6039,6 +6088,22 @@ async def _get_published_templates() -> list:
                         }))
                     except Exception:
                         pass
+
+        found_sn = any((t.get("id") == "sogandnamu_nakal_mate" or t.get("template_id") == "sogandnamu_nakal_mate") for t in db_templates)
+        if not found_sn and "sogandnamu_nakal_mate" not in deleted_ids:
+            sn_seed = _get_canonical_sogandnamu_nakal_mate_template()
+            if sn_seed:
+                db_templates.append(dict(sn_seed))
+                if db is not None:
+                    try:
+                        asyncio.create_task(db.collection("templates").document("sogandnamu_nakal_mate").set({
+                            **sn_seed,
+                            "status": "published",
+                            "updated_at": now().isoformat(),
+                            "created_at": now().isoformat(),
+                        }))
+                    except Exception:
+                        pass
     
     canonical_seeds_all = _get_all_seed_templates()
     canonical_map = {t["id"]: t for t in canonical_seeds_all if t.get("id")}
@@ -6067,7 +6132,7 @@ async def _get_published_templates() -> list:
         if canon_id in canonical_map:
             merged = dict(canonical_map[canon_id])
             merged.update({k: v for k, v in t.items() if v is not None})
-            if canon_id in ("warrant_rad_karvani_arji", "ulat_tapas_no_haq_bandh_karavani_arji", "ulat_tapas_no_haq_kholvani_arji", "samadhan_purshish", "warrant_no_hath_bido_apvani_arji", "dastaveji_purava_list", "withdraw_purshis"):
+            if canon_id in ("warrant_rad_karvani_arji", "ulat_tapas_no_haq_bandh_karavani_arji", "ulat_tapas_no_haq_kholvani_arji", "samadhan_purshish", "warrant_no_hath_bido_apvani_arji", "dastaveji_purava_list", "withdraw_purshis", "sogandnamu_nakal_mate"):
                 merged["fields"] = canonical_map[canon_id]["fields"]
                 merged["settings"] = canonical_map[canon_id]["settings"]
                 merged["content_gu"] = canonical_map[canon_id]["content_gu"]
@@ -6775,6 +6840,11 @@ async def _get_template_by_id(template_id: str) -> Optional[dict]:
         wp_seed = _get_canonical_withdraw_purshis_template()
         if wp_seed and "withdraw_purshis" not in deleted_ids:
             return {**wp_seed, "format_version": wp_seed.get("format_version") or NYAYSETU_LEGAL_FORMAT_V1}
+
+    if not t and (base_cand in ("sogandnamu_nakal_mate", "affidavit_copy_application", "affidavit_for_copy", "affidavit_certified_uncertified_copy") or resolve_canonical_template_id(template_id) == "sogandnamu_nakal_mate"):
+        sn_seed = _get_canonical_sogandnamu_nakal_mate_template()
+        if sn_seed and "sogandnamu_nakal_mate" not in deleted_ids:
+            return {**sn_seed, "format_version": sn_seed.get("format_version") or NYAYSETU_LEGAL_FORMAT_V1}
 
     if not t and (base_cand == "certified_copy_application" or template_id in ("certified_copy_application", "certified_copy_application_gu", "certified_copy_application_en")):
         cc_seed = _get_canonical_certified_copy_template()
@@ -8775,6 +8845,17 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
     if is_withdraw_purshis_app:
         _resolve_withdraw_purshis_context(ctx, values, case, language, _tal, _dist)
 
+    is_sogandnamu_nakal_mate_app = tpl_id in (
+        "sogandnamu_nakal_mate",
+        "sogandnamu_nakal_mate_gu",
+        "sogandnamu_nakal_mate_en",
+        "affidavit_copy_application",
+        "affidavit_for_copy",
+        "affidavit_certified_uncertified_copy",
+    )
+    if is_sogandnamu_nakal_mate_app:
+        _resolve_sogandnamu_nakal_mate_context(ctx, values, case, user, language, _tal, _dist)
+
     # Ensure template keys are clean strings (never None or undefined)
     for k in (
         "court_name", "court", "district", "taluka", "taluka_place",
@@ -8793,7 +8874,9 @@ async def build_render_context(user: dict, case: Optional[dict], values: dict, l
         "reason", "custom_reason", "reason_text", "reopen_reason", "reopen_reason_other",
         "aank_number", "document_index_from", "document_index_to",
         "evidence_table", "party_signature_text", "advocate_signature_text",
-        "date", "place", "advocate_name",
+        "deponent_name", "deponent_signature_name", "age", "address",
+        "copy_type", "copy_type_label", "copy_purpose", "copy_purpose_custom", "copy_purpose_text",
+        "date", "place", "advocate_name", "mobile_number",
     ):
         if k not in ctx or ctx[k] is None:
             ctx[k] = ""
@@ -9029,6 +9112,96 @@ def _resolve_withdraw_purshis_context(
         ctx["advocate_name"] = ""
 
 
+_COPY_AFFIDAVIT_TYPE_MAP = {
+    "certified": ("પ્રમાણિત", "Certified"),
+    "પ્રમાણિત": ("પ્રમાણિત", "Certified"),
+    "uncertified": ("અપ્રમાણિત", "Uncertified"),
+    "અપ્રમાણિત": ("અપ્રમાણિત", "Uncertified"),
+}
+
+_COPY_AFFIDAVIT_PURPOSE_MAP = {
+    "study": ("અભ્યાસ અર્થે", "for study purposes"),
+    "અભ્યાસ અર્થે": ("અભ્યાસ અર્થે", "for study purposes"),
+    "for study purposes": ("અભ્યાસ અર્થે", "for study purposes"),
+    "judicial_proceedings": ("ન્યાયિક કાર્યવાહી અર્થે", "for judicial proceedings"),
+    "ન્યાયિક કાર્યવાહી અર્થે": ("ન્યાયિક કાર્યવાહી અર્થે", "for judicial proceedings"),
+    "for judicial proceedings": ("ન્યાયિક કાર્યવાહી અર્થે", "for judicial proceedings"),
+    "appeal_submission": ("અપીલના કામે રજૂ કરવા સારું", "for submission in appeal proceedings"),
+    "અપીલના કામે રજૂ કરવા સારું": ("અપીલના કામે રજૂ કરવા સારું", "for submission in appeal proceedings"),
+    "for submission in appeal proceedings": ("અપીલના કામે રજૂ કરવા સારું", "for submission in appeal proceedings"),
+    "study_and_appeal": ("અભ્યાસ તેમજ અપીલ દાખલ કરવા સારું", "for study as well as filing an appeal"),
+    "અભ્યાસ તેમજ અપીલ દાખલ કરવા સારું": ("અભ્યાસ તેમજ અપીલ દાખલ કરવા સારું", "for study as well as filing an appeal"),
+    "for study as well as filing an appeal": ("અભ્યાસ તેમજ અપીલ દાખલ કરવા સારું", "for study as well as filing an appeal"),
+}
+
+
+def _resolve_sogandnamu_nakal_mate_context(
+    ctx: dict,
+    values: dict,
+    case: Optional[dict],
+    user: Optional[dict],
+    language: str,
+    localized_taluka: str,
+    localized_district: str,
+) -> None:
+    """Normalize location, Respondent party role, deponent fields, copy type/purpose, date, and editable mobile."""
+    _normalize_taluka_roles_and_date(ctx, values, case, language, localized_taluka, localized_district)
+    lang_idx = 0 if language == "gu" else 1
+
+    # Ensure Party 2 'સામાવાળા' renders as 'Respondent' in English for this Affidavit
+    raw_p2 = values.get("party_2_role") if "party_2_role" in values else ctx.get("party_2_role")
+    if str(raw_p2 or "").strip().lower() in ("opponent", "respondent", "સામાવાળા", "opponent / respondent"):
+        ctx["party_2_role"] = "સામાવાળા" if language == "gu" else "Respondent"
+
+    dep_name = str(values.get("deponent_name") if "deponent_name" in values else ctx.get("deponent_name") or "").strip()
+    ctx["deponent_name"] = dep_name
+    ctx["deponent_signature_name"] = dep_name
+
+    dep_age = str(values.get("age") if "age" in values else ctx.get("age") or "").strip()
+    ctx["age"] = dep_age
+
+    dep_addr = str(values.get("address") if "address" in values else ctx.get("address") or "").strip()
+    ctx["address"] = dep_addr
+
+    raw_copy_type = str(values.get("copy_type") if "copy_type" in values else ctx.get("copy_type") or "").strip()
+    ct_pair = _COPY_AFFIDAVIT_TYPE_MAP.get(raw_copy_type) or _COPY_AFFIDAVIT_TYPE_MAP.get(raw_copy_type.lower())
+    ctx["copy_type_label"] = ct_pair[lang_idx] if ct_pair else raw_copy_type
+
+    raw_purpose = str(values.get("copy_purpose") if "copy_purpose" in values else ctx.get("copy_purpose") or "").strip()
+    custom_purpose = str(
+        values.get("copy_purpose_custom")
+        or values.get("copy_purpose_other")
+        or values.get("other_copy_purpose")
+        or ctx.get("copy_purpose_custom")
+        or ctx.get("copy_purpose_other")
+        or ""
+    ).strip()
+    if raw_purpose.lower() in ("other", "અન્ય"):
+        ctx["copy_purpose"] = custom_purpose
+        if language == "gu":
+            ctx["copy_purpose_text"] = custom_purpose
+        elif custom_purpose:
+            low_c = custom_purpose.lower()
+            if low_c.startswith("for ") or low_c.startswith("to "):
+                ctx["copy_purpose_text"] = custom_purpose[0].lower() + custom_purpose[1:]
+            else:
+                ctx["copy_purpose_text"] = f"for the purpose of {custom_purpose}"
+        else:
+            ctx["copy_purpose_text"] = ""
+    else:
+        p_pair = _COPY_AFFIDAVIT_PURPOSE_MAP.get(raw_purpose) or _COPY_AFFIDAVIT_PURPOSE_MAP.get(raw_purpose.lower())
+        if p_pair:
+            ctx["copy_purpose_text"] = p_pair[lang_idx]
+        else:
+            ctx["copy_purpose_text"] = raw_purpose
+
+    if "mobile_number" in values and values.get("mobile_number") is not None:
+        ctx["mobile_number"] = str(values.get("mobile_number")).strip()
+    else:
+        adv_mob = str((user or {}).get("mobile") or (user or {}).get("phone") or (user or {}).get("advocate_mobile") or "").strip()
+        ctx["mobile_number"] = str(ctx.get("mobile_number") or adv_mob).strip()
+
+
 def _validate_page_size(page_size: Optional[str]) -> None:
     if page_size and str(page_size).upper() not in ("A4", "LEGAL"):
         raise HTTPException(422, "page_size must be 'A4' or 'Legal'")
@@ -9051,6 +9224,36 @@ def validate_template_requirements(t: dict, ctx: dict, language: str = "en", raw
         if (_is_other_case_type_marker(raw_ct) or (_is_other_case_type_marker(raw_ct_id) and not str(raw_ct or "").strip())) and not str(ctx.get("case_type") or "").strip():
             msg = "કૃપા કરીને કેસનો પ્રકાર લખો." if language == "gu" else "Please specify the custom case type."
             raise HTTPException(400, msg)
+
+    is_sogandnamu_nakal_mate = (t.get("id") == "sogandnamu_nakal_mate" or resolve_canonical_template_id(t.get("id") or "") == "sogandnamu_nakal_mate")
+    if is_sogandnamu_nakal_mate:
+        if not str(ctx.get("court_name") or ctx.get("court") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને કોર્ટનું નામ પસંદ કરો." if language == "gu" else "Please select Name of Court.")
+        if not str(ctx.get("district") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને જિલ્લો પસંદ કરો." if language == "gu" else "Please select District.")
+        if not str(ctx.get("case_type") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને કેસનો પ્રકાર પસંદ કરો." if language == "gu" else "Please select Case Type.")
+        if not str(ctx.get("case_number") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને કેસ નંબર દાખલ કરો." if language == "gu" else "Please enter Case Number.")
+        if not str(ctx.get("party_1_name") or ctx.get("party_name") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને પક્ષકાર-1નું નામ દાખલ કરો." if language == "gu" else "Please enter Name of Party 1.")
+        if not str(ctx.get("party_2_name") or ctx.get("opposite_party") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને પક્ષકાર-2નું નામ દાખલ કરો." if language == "gu" else "Please enter Name of Party 2.")
+        if not str(ctx.get("deponent_name") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને સોગંદનામું કરનારનું નામ દાખલ કરો." if language == "gu" else "Please enter Name of Deponent.")
+        if not str(ctx.get("age") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને ઉંમર દાખલ કરો." if language == "gu" else "Please enter Age.")
+        if not str(ctx.get("address") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને સરનામું દાખલ કરો." if language == "gu" else "Please enter Address.")
+        if not str(ctx.get("copy_type_label") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને નકલનો પ્રકાર પસંદ કરો." if language == "gu" else "Please select Type of Copy.")
+        raw_p_sel = str((raw_values or {}).get("copy_purpose") if raw_values and "copy_purpose" in raw_values else ctx.get("copy_purpose") or "").strip()
+        if not raw_p_sel:
+            raise HTTPException(400, "કૃપા કરીને નકલ માંગવાનું કારણ પસંદ કરો." if language == "gu" else "Please select Purpose of Copy.")
+        if raw_p_sel.lower() in ("other", "અન્ય") and not str(ctx.get("copy_purpose_text") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને નકલ માંગવાનું અન્ય કારણ લખો." if language == "gu" else "Please specify the other purpose of copy.")
+        if not str(ctx.get("date") or "").strip():
+            raise HTTPException(400, "કૃપા કરીને તારીખ દાખલ કરો." if language == "gu" else "Please enter Date of Application.")
 
     is_dastaveji_purava = (t.get("id") == "dastaveji_purava_list" or resolve_canonical_template_id(t.get("id") or "") == "dastaveji_purava_list")
     is_withdraw_purshis = (t.get("id") == "withdraw_purshis" or resolve_canonical_template_id(t.get("id") or "") == "withdraw_purshis")
