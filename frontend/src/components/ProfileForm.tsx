@@ -577,7 +577,7 @@ export function ProfileForm({ mode, onSuccess, onCancel }: ProfileFormProps) {
             <Dropdown
               testID="setup-district"
               label="District / City *"
-              placeholder="Select your district / city"
+              placeholder={ui("Select", "પસંદ કરો...")}
               searchable
               required
               value={district}

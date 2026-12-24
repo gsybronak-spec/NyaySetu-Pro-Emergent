@@ -20,7 +20,7 @@ export function runGlobalDropdownClearTests() {
   console.log("=== EXECUTING GLOBAL DROPDOWN CLEAR / SELECT TESTS ===");
 
   // 1. Bilingual select-option label and explicit clear-action label remain distinct and consistent
-  assert.strictEqual(getDropdownSelectOptionLabel("gu"), "પસંદ કરો");
+  assert.strictEqual(getDropdownSelectOptionLabel("gu"), "પસંદ કરો...");
   assert.strictEqual(getDropdownSelectOptionLabel("en"), "Select");
   assert.strictEqual(getDropdownClearLabel("gu"), "પસંદગી દૂર કરો");
   assert.strictEqual(getDropdownClearLabel("en"), "Clear selection");
@@ -32,7 +32,7 @@ export function runGlobalDropdownClearTests() {
   const guDistrictOpts = buildDropdownOptions(districts, { language: "gu", showSearch: true, query: "" });
   const enDistrictOpts = buildDropdownOptions(districts, { language: "en", showSearch: true, query: "" });
   assert.strictEqual(guDistrictOpts[0].id, CLEAR_DROPDOWN_OPTION_ID);
-  assert.strictEqual(guDistrictOpts[0].label, "પસંદ કરો");
+  assert.strictEqual(guDistrictOpts[0].label, "પસંદ કરો...");
   assert.strictEqual(guDistrictOpts[0].isClearOption, true);
   assert.strictEqual(enDistrictOpts[0].label, "Select");
   assert.strictEqual(enDistrictOpts[1].id, "ahmedabad");
@@ -43,9 +43,9 @@ export function runGlobalDropdownClearTests() {
     { language: "gu" }
   );
   assert.strictEqual(deduped.length, 2);
-  assert.strictEqual(deduped[0].label, "પસંદ કરો");
+  assert.strictEqual(deduped[0].label, "પસંદ કરો...");
   assert.strictEqual(deduped[1].id, "kalol");
-  console.log("PASS 1: Canonical first option ('પસંદ કરો' / 'Select') verified without duplicates.");
+  console.log("PASS 1: Canonical first option ('પસંદ કરો...' / 'Select') verified without duplicates.");
 
   // 2. Selecting then clearing via first option resets to "" without storing placeholder text
   let currentDistrict: string | null = "gandhinagar";
@@ -59,6 +59,7 @@ export function runGlobalDropdownClearTests() {
   assert.strictEqual(findSelectedDropdownOption(districts, currentDistrict), undefined);
   assert.notStrictEqual(currentDistrict, "Select");
   assert.notStrictEqual(currentDistrict, "પસંદ કરો");
+  assert.notStrictEqual(currentDistrict, "પસંદ કરો...");
   console.log("PASS 2: Selecting clear option resets value to '' and never stores placeholder labels.");
 
   // 3. Search functionality & favourites ordering remain intact
@@ -128,6 +129,8 @@ export function runGlobalDropdownClearTests() {
   const profileFormSrc = fs.readFileSync(path.resolve(__dirname, "../src/components/ProfileForm.tsx"), "utf8");
 
   assert.ok(dropdownSrc.includes("buildDropdownOptions"), "Dropdown.tsx must use buildDropdownOptions");
+  assert.ok(dropdownSrc.includes("allowClear: allowClear !== false"), "Dropdown.tsx must include placeholder option at index 0 unless disabled");
+  assert.ok(dropdownSrc.includes("getDropdownSelectOptionLabel(activeLang)"), "Dropdown.tsx must resolve empty placeholder via getDropdownSelectOptionLabel(activeLang)");
   assert.ok(dropdownSrc.includes("resolveDropdownSelectionValue"), "Dropdown.tsx must use resolveDropdownSelectionValue");
   assert.ok(dropdownSrc.includes("canClearDropdown"), "Dropdown.tsx must gate Clear via canClearDropdown while keeping required fields safe");
   assert.ok(tplScreenSrc.includes('language={language}'), "[id].tsx must pass active template language to Dropdowns");
@@ -135,6 +138,25 @@ export function runGlobalDropdownClearTests() {
   assert.ok(caseFormSrc.includes('from "@/src/components/Dropdown"'), "CaseForm must use shared Dropdown component");
   assert.ok(caseFormSrc.includes("setDynamicFields([])"), "CaseForm must clear dynamic fields when case_type_id is cleared");
   assert.ok(profileFormSrc.includes('from "@/src/components/Dropdown"'), "ProfileForm must use shared Dropdown component");
-  console.log("PASS 6: Centralized Dropdown clear behavior verified across Template, CaseForm, and ProfileForm screens.");
+  assert.ok(
+    !tplScreenSrc.includes('"કોર્ટ પસંદ કરો"') &&
+      !tplScreenSrc.includes('"જિલ્લો પસંદ કરો"') &&
+      !tplScreenSrc.includes('"તાલુકો પસંદ કરો"') &&
+      !tplScreenSrc.includes('"કેસનો પ્રકાર પસંદ કરો"') &&
+      !tplScreenSrc.includes('"Select..."'),
+    "[id].tsx must use consistent 'Select' / 'પસંદ કરો...' placeholders across all Dropdowns"
+  );
+  assert.ok(
+    !caseFormSrc.includes('"Select court"') &&
+      !caseFormSrc.includes('"Select district"') &&
+      !caseFormSrc.includes('"Select case type"') &&
+      !caseFormSrc.includes('"Select..."'),
+    "CaseForm.tsx must use consistent 'Select' / 'પસંદ કરો...' placeholders across all Dropdowns"
+  );
+  assert.ok(
+    profileFormSrc.includes('placeholder={ui("Select", "પસંદ કરો...")}'),
+    "ProfileForm.tsx must use consistent 'Select' / 'પસંદ કરો...' placeholder"
+  );
+  console.log("PASS 6: Centralized Dropdown clear behavior and uniform 'Select' / 'પસંદ કરો...' placeholders verified across Template, CaseForm, and ProfileForm screens.");
   console.log("=== ALL GLOBAL DROPDOWN CLEAR TESTS PASSED ===");
 }

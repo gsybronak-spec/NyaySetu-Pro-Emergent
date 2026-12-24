@@ -12,7 +12,7 @@ export const DROPDOWN_TEXT = {
   },
   gu: {
     clearSelection: "પસંદગી દૂર કરો",
-    selectOption: "પસંદ કરો",
+    selectOption: "પસંદ કરો...",
     clearFieldPrefix: "દૂર કરો",
     requiredError: "આ વિગત પસંદ કરવી જરૂરી છે.",
   },
@@ -453,7 +453,7 @@ export function buildDropdownOptions(
     !q ||
     selectLabel.toLowerCase().includes(q) ||
     "select".includes(q) ||
-    "પસંદ કરો".includes(q);
+    "પસંદ કરો...".includes(q);
   const hasRealContent = realFiltered.length > 0 || !isEmptyDropdownValue(currentValue);
 
   if (clearMatchesQuery && hasRealContent) {
