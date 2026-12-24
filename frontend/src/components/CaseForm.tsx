@@ -523,7 +523,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
             key={df.key}
             testID={`dynamic-select-${df.key}`}
             label={label}
-            placeholder={language === "gu" ? "પસંદ કરો..." : "Select"}
             language={language}
             allowClear
             value={value || null}
@@ -704,7 +703,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                 <Dropdown
                   testID="case-type"
                   label={ui("Case Type", "કેસનો પ્રકાર")}
-                  placeholder={ui("Select", "પસંદ કરો...")}
                   searchable
                   value={form.case_type_id}
                   options={caseTypes.map((c) => ({ id: c.id, label: language === "gu" ? c.gu : c.en, sublabel: c.cat }))}
@@ -718,7 +716,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                   <Dropdown
                     testID="complaint-type"
                     label={ui("Complaint Type", "ફરિયાદનો પ્રકાર")}
-                    placeholder={ui("Select", "પસંદ કરો...")}
                     value={form.complaint_type}
                     options={[
                       { id: "private", label: ui("Private Complaint", "ખાનગી ફરિયાદ") },
@@ -734,7 +731,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                     <Dropdown
                       testID="law"
                       label={ui("Applicable Law", "લાગુ પડતો કાયદો")}
-                      placeholder={ui("Select", "પસંદ કરો...")}
                       searchable
                       value={form.law_id}
                       options={laws.map((l) => ({ id: l.id, label: language === "gu" ? l.gu : l.en }))}
@@ -747,7 +743,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                       <Dropdown
                         testID="section"
                         label={ui("Section / Provision", "કલમ / જોગવાઈ")}
-                        placeholder={ui("Select", "પસંદ કરો...")}
                         searchable
                         value={form.section_id}
                         options={sections.map((s: any) => ({ id: s.id, label: s.label }))}
@@ -762,7 +757,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                     <Dropdown
                       testID="police-station"
                       label={ui("Police Station", "પોલીસ સ્ટેશન")}
-                      placeholder={ui("Select", "પસંદ કરો...")}
                       searchable
                       value={form.police_station_id}
                       options={[
@@ -807,7 +801,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                 <Dropdown
                   testID="district"
                   label={ui("District", "જિલ્લો")}
-                  placeholder={ui("Select", "પસંદ કરો...")}
                   searchable
                   value={form.district_id}
                   options={districts.map((d) => ({ id: d.id, label: language === "gu" ? d.gu : d.en, sublabel: language === "gu" ? d.en : d.gu }))}
@@ -816,7 +809,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                 <Dropdown
                   testID="taluka"
                   label={ui("Taluka (Optional)", "તાલુકો (વૈકલ્પિક)")}
-                  placeholder={ui("Select", "પસંદ કરો...")}
                   searchable
                   disabled={!form.district_id}
                   value={form.taluka_id}
@@ -826,7 +818,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                 <Dropdown
                   testID="court"
                   label={ui("Court", "કોર્ટ")}
-                  placeholder={ui("Select", "પસંદ કરો...")}
                   searchable
                   value={form.court_id}
                   favouriteIds={favCourts}
@@ -1005,7 +996,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
           <Dropdown
             testID="case-type"
             label={ui("Case Type", "કેસનો પ્રકાર")}
-            placeholder={ui("Select", "પસંદ કરો...")}
             searchable
             value={form.case_type_id}
             options={caseTypes.map((c) => ({ id: c.id, label: language === "gu" ? c.gu : c.en, sublabel: c.cat }))}
@@ -1019,7 +1009,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
             <Dropdown
               testID="complaint-type"
               label={ui("Complaint Type", "ફરિયાદનો પ્રકાર")}
-              placeholder={ui("Select", "પસંદ કરો...")}
               value={form.complaint_type}
               options={[
                 { id: "private", label: ui("Private Complaint", "ખાનગી ફરિયાદ") },
@@ -1035,7 +1024,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
               <Dropdown
                 testID="law"
                 label={ui("Applicable Law", "લાગુ પડતો કાયદો")}
-                placeholder={ui("Select", "પસંદ કરો...")}
                 searchable
                 value={form.law_id}
                 options={laws.map((l) => ({ id: l.id, label: language === "gu" ? l.gu : l.en }))}
@@ -1048,7 +1036,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
                 <Dropdown
                   testID="section"
                   label={ui("Section / Provision", "કલમ / જોગવાઈ")}
-                  placeholder={ui("Select", "પસંદ કરો...")}
                   searchable
                   value={form.section_id}
                   options={sections.map((s: any) => ({ id: s.id, label: s.label }))}
@@ -1063,7 +1050,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
               <Dropdown
                 testID="police-station"
                 label={ui("Police Station", "પોલીસ સ્ટેશન")}
-                placeholder={ui("Select", "પસંદ કરો...")}
                 searchable
                 value={form.police_station_id}
                 options={[
@@ -1107,7 +1093,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
           <Dropdown
             testID="district"
             label={ui("District", "જિલ્લો")}
-            placeholder={ui("Select", "પસંદ કરો...")}
             searchable
             value={form.district_id}
             options={districts.map((d) => ({ id: d.id, label: language === "gu" ? d.gu : d.en, sublabel: language === "gu" ? d.en : d.gu }))}
@@ -1116,7 +1101,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
           <Dropdown
             testID="taluka"
             label={ui("Taluka (Optional)", "તાલુકો (વૈકલ્પિક)")}
-            placeholder={ui("Select", "પસંદ કરો...")}
             searchable
             disabled={!form.district_id}
             value={form.taluka_id}
@@ -1126,7 +1110,6 @@ export function CaseForm({ title, submitLabel, initial, saving, onSubmit }: Prop
           <Dropdown
             testID="court"
             label={ui("Court", "કોર્ટ")}
-            placeholder={ui("Select", "પસંદ કરો...")}
             searchable
             value={form.court_id}
             favouriteIds={favCourts}

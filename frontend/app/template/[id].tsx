@@ -1782,7 +1782,6 @@ export default function TemplateApplication() {
             <Dropdown
               testID="field-court"
               label={label}
-              placeholder={language === "gu" ? "પસંદ કરો..." : "Select"}
               language={language}
               required={Boolean(f.required)}
               value={isOther ? "other" : (fvalue || values.court || values.court_name || null)}
@@ -1842,7 +1841,6 @@ export default function TemplateApplication() {
           <Dropdown
             testID={`field-${f.key}`}
             label={label}
-            placeholder={language === "gu" ? "પસંદ કરો..." : "Select"}
             language={language}
             required={Boolean(f.required)}
             value={fvalue || null}
@@ -2374,7 +2372,6 @@ export default function TemplateApplication() {
                   required
                   language={language}
                   label={(language === "gu" ? "જિલ્લો" : "District") + " *"}
-                  placeholder={language === "gu" ? "પસંદ કરો..." : "Select"}
                   value={values.district || null}
                   options={districtOptions}
                   onChange={(v) => update("district", v)}
@@ -2385,7 +2382,6 @@ export default function TemplateApplication() {
                   searchable
                   language={language}
                   label={language === "gu" ? "તાલુકો (વૈકલ્પિક)" : "Taluka (Optional)"}
-                  placeholder={language === "gu" ? "પસંદ કરો..." : "Select"}
                   value={values.taluka || null}
                   options={talukaOptions}
                   onChange={(v) => update("taluka", v)}
@@ -2401,7 +2397,6 @@ export default function TemplateApplication() {
                         required
                         language={language}
                         label={(language === "gu" ? "કોર્ટનું નામ" : "Court Name") + " *"}
-                        placeholder={language === "gu" ? "પસંદ કરો..." : "Select"}
                         value={isOther ? "other" : (values.court || values.court_name || null)}
                         emptyMessage={language === "gu" ? "કોઈ કોર્ટ ઉપલબ્ધ નથી. કૃપા કરીને એડમિનિસ્ટ્રેટરનો સંપર્ક કરો." : "No courts available. Please contact administrator."}
                         options={directCourtOptions}
@@ -2422,7 +2417,6 @@ export default function TemplateApplication() {
                         required
                         language={language}
                         label={(language === "gu" ? "કેસનો પ્રકાર" : "Case Type") + " *"}
-                        placeholder={language === "gu" ? "પસંદ કરો..." : "Select"}
                         value={isOtherCaseType ? "other" : (values.case_type || null)}
                         options={caseTypeOptions}
                         onChange={(v) => {
