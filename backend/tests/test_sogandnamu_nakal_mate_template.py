@@ -295,6 +295,14 @@ class TestSogandnamuNakalMateTemplate(unittest.TestCase):
             language="gu",
         )
         title_gu = next(b for b in blocks_gu if b["text"] == "સોગંદનામું")
+        self.assertTrue(
+            any(
+                "કરવાની ઉપસ્થિતિ થયેલ છે. ઉપરોક્ત જણાવેલ હકીકતો સાચી અને ખરી છે. ખોટું સોગંદનામું કરવું તે ગુનો બને છે, જે અમો જાણીએ છીએ."
+                in b["text"]
+                for b in blocks_gu
+            ),
+            "Sentence must be joined continuously to the preceding paragraph without a paragraph break",
+        )
         self.assertEqual((title_gu["align"], title_gu["bold"], title_gu["underline"], title_gu["section"]), ("center", True, True, "title"))
         sig_blocks_gu = [b for b in blocks_gu if b["section"] == "advocate_signature"]
         self.assertEqual([b["text"] for b in sig_blocks_gu], ["સોગંદનામું કરનારની સહી", "મહેશભાઈ કેશવલાલ પટેલ", "9876543210"])
