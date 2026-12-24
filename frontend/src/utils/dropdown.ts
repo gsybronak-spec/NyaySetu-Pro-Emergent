@@ -6,7 +6,7 @@
 export const DROPDOWN_TEXT = {
   en: {
     clearSelection: "Clear selection",
-    selectOption: "Select",
+    selectOption: "Select...",
     clearFieldPrefix: "Clear",
     requiredError: "This selection is required.",
   },
@@ -452,7 +452,7 @@ export function buildDropdownOptions(
   const clearMatchesQuery =
     !q ||
     selectLabel.toLowerCase().includes(q) ||
-    "select".includes(q) ||
+    "select...".includes(q) ||
     "પસંદ કરો...".includes(q);
   const hasRealContent = realFiltered.length > 0 || !isEmptyDropdownValue(currentValue);
 
