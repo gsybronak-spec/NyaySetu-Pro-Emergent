@@ -45,7 +45,7 @@ interface Props {
 
 export function Dropdown({
   label,
-  placeholder = "Select...",
+  placeholder,
   value,
   options = [],
   onChange,
@@ -68,6 +68,9 @@ export function Dropdown({
   const { colors } = useTheme();
   const { t, appLang } = useAppLanguage();
   const activeLang: "en" | "gu" = (language || appLang || "en") === "gu" ? "gu" : "en";
+  const resolvedPlaceholder = placeholder?.trim()
+    ? placeholder
+    : getDropdownSelectOptionLabel(activeLang);
   const uiLocal = (en: string, gu: string) => (activeLang === "gu" ? gu : en);
   const { isDesktop } = useResponsive();
   const [open, setOpen] = useState(false);
@@ -93,10 +96,9 @@ export function Dropdown({
         showSearch,
         favouriteIds,
         currentValue: value,
-        // Clear UI inside Dropdown is handled by -clear-btn and -clear-opt governed by canClearDropdown.
-        allowClear: false,
+        allowClear: allowClear !== false,
       }),
-    [options, activeLang, query, showSearch, favouriteIds, value]
+    [options, activeLang, query, showSearch, favouriteIds, value, allowClear]
   );
 
   const close = () => {
@@ -115,7 +117,7 @@ export function Dropdown({
     ? selected.label
     : hasValue && typeof value === "string"
     ? value
-    : placeholder;
+    : resolvedPlaceholder;
 
   const triggerA11yLabel = label
     ? `${label}${selected ? `, ${selected.label}` : hasValue && typeof value === "string" ? `, ${value}` : ""}`
