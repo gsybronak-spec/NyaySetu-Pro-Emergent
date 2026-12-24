@@ -361,7 +361,9 @@ class TestWithdrawPurshisEndToEnd(unittest.IsolatedAsyncioTestCase):
                     server.GenerateReq(template_id="withdraw_purshis", language="gu", values=self._base_values(advocate_for=adv_for)),
                     user=self.user,
                 )
-                self.assertIn(f"સદર કામમાં અમો {gu_role}ના એડવોકેટ", prev_gu["content"])
+                self.assertIn(f"સદર કામમા અમો {gu_role}ના એડવોકેટ આપ નામદાર કોર્ટમાં પુરસીસ આપીએ છીએ કે...", prev_gu["content"])
+                self.assertIn("ઘરમેળે રાજીખુશીથી સમાધાન કરેલ હોઈ", prev_gu["content"])
+                self.assertNotIn("લાલચ વગર", prev_gu["content"])
                 self.assertIn(gu_sig, prev_gu["content"])
                 self.assertNotIn("Some Unrelated", prev_gu["content"])
                 self.assertNotIn("{{", prev_gu["content"])
@@ -436,7 +438,8 @@ class TestWithdrawPurshisEndToEnd(unittest.IsolatedAsyncioTestCase):
             self.assertIn("મુકામ :- કલોલ, ગાંધીનગર", txt_gu)
             self.assertIn("ક્રિમિનલ કેસ નં. : 555/2025", txt_gu)
             self.assertIn("વિડ્રો પુરસીસ", txt_gu)
-            self.assertIn("અમો આ કેસ ક્રિમિનલ કેસ નં. 555/2025 આગળ ચલાવવા માંગતા નથી", txt_gu)
+            self.assertIn("સદર કામમા અમો અરજદારના એડવોકેટ આપ નામદાર કોર્ટમાં પુરસીસ આપીએ છીએ કે...", txt_gu)
+            self.assertIn("ઘરમેળે રાજીખુશીથી સમાધાન કરેલ હોઈ, વધુમાં અમોએ અમારી સ્વતંત્ર ઇચ્છાથી તથા કોઈપણ જાતના દબાણ કે ધાક-ધમકી વગર સમાધાન કરેલ છે જેથી અમો સદર કેસ આગળ ચલાવવા માંગતા નથી જે અનુસંધાને સદર કેસ પરત ખેંચીએ છીએ. જે આ વિડ્રો પુરસીસથી જાહેર કરીએ છીએ.", txt_gu)
             self.assertIn("અરજદાર ના એડવોકેટ.", txt_gu)
 
             self.assertGreaterEqual(_pdf_page_count(pdf_en), 1)
