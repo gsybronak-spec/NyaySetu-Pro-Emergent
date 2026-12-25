@@ -172,6 +172,13 @@ export function getOrCreateRecaptchaVerifier(
   try {
     const verifier = new RecaptchaVerifier(auth, mountTarget as any, {
       size: 'invisible',
+      callback: () => {},
+      'expired-callback': () => {
+        clearActiveVerifier();
+      },
+      'error-callback': () => {
+        clearActiveVerifier();
+      },
     });
     activeVerifier = verifier;
     return verifier;
@@ -181,18 +188,42 @@ export function getOrCreateRecaptchaVerifier(
   }
 }
 
+function isRetryableWebOtpError(e: any): boolean {
+  const code = e?.code as string | undefined;
+  const msg = (typeof e?.message === 'string' ? e.message : '').toLowerCase();
+  return (
+    code === 'auth/session-expired' ||
+    code === 'auth/code-expired' ||
+    code === 'auth/invalid-app-credential' ||
+    msg.includes('recaptcha') ||
+    msg.includes('client element has been removed') ||
+    msg.includes('destroyed') ||
+    msg.includes('already rendered')
+  );
+}
+
+function logPhoneOtpFailure(stage: string, e: any) {
+  console.warn('[useFirebaseAuth] phone OTP error', {
+    platform: Platform.OS,
+    stage,
+    code: e?.code ?? null,
+    nativeErrorCode: e?.nativeErrorCode ?? null,
+    nativeErrorMessage: typeof e?.nativeErrorMessage === 'string' ? e.nativeErrorMessage : null,
+  });
+}
+
 export async function firebaseSendPhoneOtp(
   mobile10: string,
   verifierElement: HTMLElement | string | null,
   forceResend = false
 ): Promise<any | null> {
+  pendingConfirmation = null;
   if (Platform.OS === 'web') {
     const auth = getFirebaseAuth();
     if (!auth) return null;
 
-    if (forceResend) {
-      clearActiveVerifier();
-    }
+    // Never reuse a potentially stale/consumed invisible reCAPTCHA verifier across OTP requests.
+    clearActiveVerifier();
 
     const verifier = getOrCreateRecaptchaVerifier(verifierElement);
     if (!verifier) {
@@ -204,14 +235,9 @@ export async function firebaseSendPhoneOtp(
       pendingConfirmation = result;
       return result;
     } catch (e: any) {
-      const msg = (e?.message || '').toLowerCase();
-      // If error is reCAPTCHA related (e.g. client element removed, expired, destroyed), retry once with fresh verifier
-      if (
-        msg.includes('recaptcha') ||
-        msg.includes('client element has been removed') ||
-        msg.includes('destroyed') ||
-        msg.includes('already rendered')
-      ) {
+      logPhoneOtpFailure(forceResend ? 'web_resend' : 'web_send', e);
+      // Retry once with a fresh verifier only for expired/invalid app credentials or reCAPTCHA lifecycle errors.
+      if (isRetryableWebOtpError(e)) {
         clearActiveVerifier();
         const retryVerifier = getOrCreateRecaptchaVerifier(verifierElement);
         if (retryVerifier) {
@@ -220,6 +246,7 @@ export async function firebaseSendPhoneOtp(
             pendingConfirmation = result;
             return result;
           } catch (retryErr) {
+            logPhoneOtpFailure('web_retry', retryErr);
             clearActiveVerifier();
             throw retryErr;
           }
@@ -231,14 +258,19 @@ export async function firebaseSendPhoneOtp(
   } else {
     const auth = getNativeAuth();
     if (!auth) return null;
-    // Use auth.signInWithPhoneNumber(phone, forceResend) directly so RNFB's
-    // mForceResendingToken is preserved on native resend requests.
-    const result =
-      typeof auth.signInWithPhoneNumber === 'function'
-        ? await auth.signInWithPhoneNumber(`+91${mobile10}`, Boolean(forceResend))
-        : await callNativeAuth('signInWithPhoneNumber', auth, `+91${mobile10}`);
-    pendingConfirmation = result;
-    return result;
+    try {
+      // Use auth.signInWithPhoneNumber(phone, forceResend) directly so RNFB's
+      // mForceResendingToken is preserved on native resend requests.
+      const result =
+        typeof auth.signInWithPhoneNumber === 'function'
+          ? await auth.signInWithPhoneNumber(`+91${mobile10}`, Boolean(forceResend))
+          : await callNativeAuth('signInWithPhoneNumber', auth, `+91${mobile10}`);
+      pendingConfirmation = result;
+      return result;
+    } catch (e: any) {
+      logPhoneOtpFailure(forceResend ? 'native_resend' : 'native_send', e);
+      throw e;
+    }
   }
 }
 
@@ -249,6 +281,18 @@ export function mapPhoneOtpError(
   const code = e?.code as string | undefined;
   const rawMsg = typeof e?.message === 'string' ? e.message : '';
   const msg = rawMsg.toLowerCase();
+  if (code === 'auth/session-expired' || code === 'auth/code-expired') {
+    return 'Verification session expired. Please request a new OTP and try again.';
+  }
+  if (code === 'auth/invalid-app-credential') {
+    return 'Could not verify this app request. Please try again.';
+  }
+  if (code === 'auth/missing-client-identifier' || code === 'auth/app-not-authorized') {
+    return 'App verification failed. Please update the app or try again later.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error while verifying OTP. Please check your connection and try again.';
+  }
   if (code === 'auth/operation-not-allowed' || code === 'auth/unauthorized-continue-uri') {
     return 'SMS OTP is temporarily unavailable for this region. Please try again later or use password login.';
   }

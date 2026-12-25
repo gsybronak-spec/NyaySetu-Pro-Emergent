@@ -33,11 +33,14 @@ export function runResendOtpTests() {
     "Native Android/iOS resend must call auth.signInWithPhoneNumber with forceResend boolean so mForceResendingToken is preserved"
   );
   assert.ok(
-    fbAuth.includes("if (forceResend) {\n      clearActiveVerifier();") ||
-      fbAuth.includes("if (forceResend) {\r\n      clearActiveVerifier();"),
-    "Web resend must clear previous invisible reCAPTCHA verifier before re-creating"
+    fbAuth.includes("clearActiveVerifier();") && fbAuth.includes("'expired-callback'") && fbAuth.includes("'error-callback'"),
+    "Web OTP flow must clear verifier before every request and clean up on expired/error callbacks"
   );
   assert.ok(fbAuth.includes("export function mapPhoneOtpError"), "Shared mapPhoneOtpError helper missing");
+  assert.ok(
+    fbAuth.includes("pendingConfirmation = null;"),
+    "firebaseSendPhoneOtp must clear stale pendingConfirmation before starting a new request"
+  );
 
   const signup = read("app/(auth)/signup.tsx");
   assert.ok(signup.includes("useResendCooldown(60)"), "Signup must enforce 60s OTP resend cooldown");

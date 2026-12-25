@@ -10,6 +10,7 @@ import { Field } from "@/src/components/Field";
 import { KeyboardAwareScrollView } from "@/src/components/KeyboardAwareScrollView";
 import { api } from "@/src/api/client";
 import {
+  clearPendingPhoneConfirmation,
   destroyFirebaseRecaptcha,
   firebaseConfirmPasswordReset,
   firebaseConfirmPhoneOtp,
@@ -19,6 +20,7 @@ import {
   firebaseVerifyPasswordResetCode,
   getPendingPhoneConfirmation,
   isFirebaseConfigured,
+  mapPhoneOtpError,
 } from "@/src/hooks/useFirebaseAuth";
 import { Spacing } from "@/src/theme/tokens";
 
@@ -220,6 +222,7 @@ export default function ForgotPassword() {
     }
 
     setMobileBusy(true);
+    clearPendingPhoneConfirmation();
     try {
       if (isFirebaseConfigured()) {
         if (Platform.OS === "web" && recaptchaAnchorRef.current) {
@@ -236,25 +239,7 @@ export default function ForgotPassword() {
       setMobileCooldown(30);
       setOtpSent(true);
     } catch (e: any) {
-      const code = e?.code as string | undefined;
-      const msg = (e?.message || "").toLowerCase();
-      if (code === "auth/operation-not-allowed" || code === "auth/unauthorized-continue-uri") {
-        setMobileErr("SMS OTP is temporarily unavailable for this region. Please try email reset.");
-      } else if (code === "auth/too-many-requests") {
-        setMobileErr("Too many OTP requests. Please wait a minute and try again.");
-      } else if (code === "auth/invalid-phone-number") {
-        setMobileErr("Enter a valid 10-digit mobile number.");
-      } else if (code === "auth/quota-exceeded") {
-        setMobileErr("SMS quota exceeded for today. Please use email reset or contact support.");
-      } else if (
-        msg.includes("recaptcha") ||
-        msg.includes("client element has been removed") ||
-        code === "auth/internal-error"
-      ) {
-        setMobileErr("Unable to send OTP right now. Please try again.");
-      } else {
-        setMobileErr(e?.message || "Could not send OTP. Please try again.");
-      }
+      setMobileErr(mapPhoneOtpError(e, "Could not send OTP. Please try again."));
     } finally {
       setMobileBusy(false);
     }
@@ -268,6 +253,7 @@ export default function ForgotPassword() {
     if (!/^\d{10}$/.test(m)) return;
 
     setMobileBusy(true);
+    clearPendingPhoneConfirmation();
     try {
       if (isFirebaseConfigured()) {
         if (Platform.OS === "web" && recaptchaAnchorRef.current) {
@@ -283,21 +269,7 @@ export default function ForgotPassword() {
       mobileCooldownEndRef.current = Date.now() + 30000;
       setMobileCooldown(30);
     } catch (e: any) {
-      const code = e?.code as string | undefined;
-      const msg = (e?.message || "").toLowerCase();
-      if (code === "auth/too-many-requests") {
-        setMobileStepErr("Too many OTP requests. Please wait a minute and try again.");
-      } else if (code === "auth/quota-exceeded") {
-        setMobileStepErr("SMS quota exceeded for today. Please use email reset or contact support.");
-      } else if (
-        msg.includes("recaptcha") ||
-        msg.includes("client element has been removed") ||
-        code === "auth/internal-error"
-      ) {
-        setMobileStepErr("Unable to send OTP right now. Please try again.");
-      } else {
-        setMobileStepErr(e?.message || "Could not resend OTP. Please try again.");
-      }
+      setMobileStepErr(mapPhoneOtpError(e, "Could not resend OTP. Please try again."));
     } finally {
       setMobileBusy(false);
     }
