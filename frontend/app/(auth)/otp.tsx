@@ -11,6 +11,7 @@ import { KeyboardAwareScrollView } from "@/src/components/KeyboardAwareScrollVie
 import { ResendOtpRow } from "@/src/components/ResendOtpRow";
 import { useAuth } from "@/src/context/AuthContext";
 import {
+  clearPendingPhoneConfirmation,
   destroyFirebaseRecaptcha,
   firebaseConfirmPhoneOtp,
   firebaseSendPhoneOtp,
@@ -95,7 +96,7 @@ export default function Otp() {
       const isComplete = profile_completed ?? is_profile_complete ?? true;
       router.replace((isComplete ? "/(tabs)/home" : "/profile-completion") as any);
     } catch (e: any) {
-      setErr(e.message);
+      setErr(mapPhoneOtpError(e, "Verification failed. Please try again."));
     }
   };
 
@@ -135,7 +136,10 @@ export default function Otp() {
               busy={resendBusy}
               sentMessage={resendMsg}
               onResend={resend}
-              onChangeNumber={() => router.back()}
+              onChangeNumber={() => {
+                clearPendingPhoneConfirmation();
+                router.back();
+              }}
             />
             <View ref={recaptchaAnchorRef as any} style={styles.recaptchaAnchor} collapsable={false} />
             {/* Dev-only hint for the legacy NyaySetu OTP path — never shown when

@@ -9,6 +9,7 @@ function loadUseFirebaseAuth(opts: {
   platformOs: "android" | "web";
   nativeMod: any;
   webConfigured?: boolean;
+  webFirebaseAuth?: any;
 }) {
   const sucrase = require(path.join(FRONTEND, "node_modules/sucrase"));
   const filePath = path.join(FRONTEND, "src/hooks/useFirebaseAuth.ts");
@@ -21,7 +22,7 @@ function loadUseFirebaseAuth(opts: {
   (Module as any)._load = function (request: string, parent: any, isMain: boolean) {
     if (request === "react-native") return { Platform: { OS: opts.platformOs } };
     if (request === "@react-native-firebase/auth") return opts.nativeMod;
-    if (request === "firebase/auth") return {};
+    if (request === "firebase/auth") return opts.webFirebaseAuth || {};
     if (request === "@/src/firebase/config") {
       return {
         firebaseConfigured: Boolean(opts.webConfigured),
@@ -134,6 +135,133 @@ export async function runFirebaseNativeAuthTests() {
   assert.strictEqual(expoGoFallback.isFirebaseConfigured(), false, "Expo Go without native RNFB must degrade safely to false");
   assert.strictEqual(await expoGoFallback.firebaseSendPhoneOtp("9898000001", null), null);
   console.log("PASS 2: Unlinked native module fallback verified.");
+
+  // 3. Stale pendingConfirmation cleared before failed native OTP request
+  let shouldFailNative = false;
+  const nativeResetAuth = loadUseFirebaseAuth({
+    platformOs: "android",
+    nativeMod: {
+      getAuth: () => ({
+        signInWithPhoneNumber: async () => {
+          if (shouldFailNative) {
+            const err: any = new Error("expired");
+            err.code = "auth/session-expired";
+            throw err;
+          }
+          return { verificationId: "vid-initial" };
+        },
+      }),
+    },
+  });
+  const firstConf = await nativeResetAuth.firebaseSendPhoneOtp("9898000001", null);
+  assert.strictEqual(nativeResetAuth.getPendingPhoneConfirmation(), firstConf);
+  shouldFailNative = true;
+  await assert.rejects(() => nativeResetAuth.firebaseSendPhoneOtp("9898000002", null), { code: "auth/session-expired" });
+  assert.strictEqual(nativeResetAuth.getPendingPhoneConfirmation(), null, "Failed OTP send must leave pendingConfirmation null");
+
+  // 4. Web RecaptchaVerifier lifecycle (fresh verifier, expired/error callbacks, single retry on expired/invalid credential)
+  let verifierCount = 0;
+  let clearedCount = 0;
+  const capturedCallbacks: any[] = [];
+  let webAttempts: any[] = [];
+  const webOutcomes: Array<"ok" | { code: string; message: string }> = [];
+
+  class MockRecaptchaVerifier {
+    id: number;
+    destroyed = false;
+    opts: any;
+    constructor(_auth: any, _target: any, opts: any) {
+      this.id = ++verifierCount;
+      this.opts = opts;
+      capturedCallbacks.push(opts);
+    }
+    clear() {
+      this.destroyed = true;
+      clearedCount++;
+    }
+  }
+
+  const webAuth = loadUseFirebaseAuth({
+    platformOs: "web",
+    nativeMod: null,
+    webConfigured: true,
+    webFirebaseAuth: {
+      RecaptchaVerifier: MockRecaptchaVerifier,
+      signInWithPhoneNumber: async (_auth: any, phone: string, verifier: any) => {
+        webAttempts.push({ phone, verifierId: verifier.id });
+        const next = webOutcomes.shift() || "ok";
+        if (next === "ok") return { verificationId: `web-vid-${verifier.id}` };
+        const e: any = new Error(next.message);
+        e.code = next.code;
+        throw e;
+      },
+    },
+  });
+
+  // 4a. Retry once on auth/session-expired with a newly initialized verifier
+  webOutcomes.push({ code: "auth/session-expired", message: "expired" }, "ok");
+  const retryRes = await webAuth.firebaseSendPhoneOtp("9898000001", "recaptcha-container", false);
+  assert.strictEqual(retryRes.verificationId, "web-vid-2");
+  assert.strictEqual(webAttempts.length, 2, "Must retry exactly once on auth/session-expired");
+  assert.notStrictEqual(webAttempts[0].verifierId, webAttempts[1].verifierId, "Retry must use a fresh verifier");
+  assert.ok(typeof capturedCallbacks[0]["expired-callback"] === "function");
+  assert.ok(typeof capturedCallbacks[0]["error-callback"] === "function");
+
+  // 4b. Subsequent fresh request must NOT reuse verifier 2; expired-callback clears active verifier
+  const prevCleared = clearedCount;
+  capturedCallbacks[1]["expired-callback"]();
+  assert.strictEqual(clearedCount, prevCleared + 1, "expired-callback must clear active verifier");
+  webAttempts = [];
+  webOutcomes.push("ok");
+  await webAuth.firebaseSendPhoneOtp("9898000001", "recaptcha-container", false);
+  assert.strictEqual(webAttempts[0].verifierId, 3, "Fresh request must create a new verifier");
+
+  // 4c. error-callback clears active verifier
+  const prevCleared2 = clearedCount;
+  capturedCallbacks[2]["error-callback"]();
+  assert.strictEqual(clearedCount, prevCleared2 + 1, "error-callback must clear active verifier");
+
+  // 4d. Retry capped at 1 on repeated auth/invalid-app-credential
+  webAttempts = [];
+  webOutcomes.push(
+    { code: "auth/invalid-app-credential", message: "bad cred 1" },
+    { code: "auth/invalid-app-credential", message: "bad cred 2" }
+  );
+  await assert.rejects(() => webAuth.firebaseSendPhoneOtp("9898000001", "recaptcha-container", false), {
+    code: "auth/invalid-app-credential",
+  });
+  assert.strictEqual(webAttempts.length, 2, "Retry must stop after 1 retry attempt");
+
+  // 4e. Non-retryable error (auth/too-many-requests) must NOT retry
+  webAttempts = [];
+  webOutcomes.push({ code: "auth/too-many-requests", message: "rate limited" });
+  await assert.rejects(() => webAuth.firebaseSendPhoneOtp("9898000001", "recaptcha-container", false), {
+    code: "auth/too-many-requests",
+  });
+  assert.strictEqual(webAttempts.length, 1, "Non-retryable error must not retry");
+
+  // 4f. Shared mapPhoneOtpError mappings
+  assert.strictEqual(
+    webAuth.mapPhoneOtpError({ code: "auth/session-expired", message: "raw" }),
+    "Verification session expired. Please request a new OTP and try again."
+  );
+  assert.strictEqual(
+    webAuth.mapPhoneOtpError({ code: "auth/invalid-app-credential", message: "raw" }),
+    "Could not verify this app request. Please try again."
+  );
+  assert.strictEqual(
+    webAuth.mapPhoneOtpError({ code: "auth/network-request-failed", message: "raw" }),
+    "Network error while verifying OTP. Please check your connection and try again."
+  );
+  assert.strictEqual(
+    webAuth.mapPhoneOtpError({ code: "auth/app-not-authorized", message: "raw" }),
+    "App verification failed. Please update the app or try again later."
+  );
+  assert.strictEqual(
+    webAuth.mapPhoneOtpError({ code: "auth/too-many-requests", message: "raw" }),
+    "Too many OTP requests. Please wait a minute and try again."
+  );
+  console.log("PASS 3: Web RecaptchaVerifier lifecycle, single retry, stale confirmation cleanup, and error mapping verified.");
 }
 
 if (typeof require !== "undefined" && require.main === module) {

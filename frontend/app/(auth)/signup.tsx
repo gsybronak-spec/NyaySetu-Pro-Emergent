@@ -13,6 +13,7 @@ import { ResendOtpRow } from "@/src/components/ResendOtpRow";
 import { useAuth } from "@/src/context/AuthContext";
 import { api } from "@/src/api/client";
 import {
+  clearPendingPhoneConfirmation,
   destroyFirebaseRecaptcha,
   firebaseConfirmPhoneOtp,
   firebaseSendPhoneOtp,
@@ -71,6 +72,7 @@ export default function Signup() {
       return;
     }
     setOtpBusy(true);
+    clearPendingPhoneConfirmation();
     try {
       // Firebase Phone Auth sends the SMS and verifies the OTP (invisible
       // reCAPTCHA on web; native Firebase Auth / Play Integrity on Android/iOS).
@@ -155,7 +157,7 @@ export default function Signup() {
       }
       router.replace("/(auth)/onboarding");
     } catch (e: any) {
-      setOtpErr(e?.message || "Account creation failed. Please try again.");
+      setOtpErr(mapPhoneOtpError(e, "Account creation failed. Please try again."));
     }
   };
 
@@ -285,6 +287,7 @@ export default function Signup() {
                   sentMessage={resendMsg}
                   onResend={() => sendOtp(true)}
                   onChangeNumber={() => {
+                    clearPendingPhoneConfirmation();
                     setOtpSent(false);
                     setOtp("");
                     setOtpErr(undefined);
