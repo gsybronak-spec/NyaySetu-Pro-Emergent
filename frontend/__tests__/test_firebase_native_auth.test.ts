@@ -261,7 +261,83 @@ export async function runFirebaseNativeAuthTests() {
     webAuth.mapPhoneOtpError({ code: "auth/too-many-requests", message: "raw" }),
     "Too many OTP requests. Please wait a minute and try again."
   );
+  // Web must safely no-op native helpers
+  assert.strictEqual(await webAuth.getNativeFirebaseIdToken(true), null);
+  assert.strictEqual(await webAuth.consumeAutoVerifiedNativeIdToken("9898000001"), null);
+  assert.strictEqual(typeof webAuth.subscribeNativeAuthStateChanged(() => {}), "function");
   console.log("PASS 3: Web RecaptchaVerifier lifecycle, single retry, stale confirmation cleanup, and error mapping verified.");
+
+  // 4. Phase 2 Android auto-verification & consumed-session guard
+  let confirmCalls = 0;
+  let currentNativeUser: any = null;
+  let listenerCb: ((u: any) => void) | null = null;
+  const p2Auth = loadUseFirebaseAuth({
+    platformOs: "android",
+    nativeMod: {
+      getAuth: () => ({
+        get currentUser() {
+          return currentNativeUser;
+        },
+        signInWithPhoneNumber: async () => ({
+          verificationId: "vid-p2",
+          confirm: async () => {
+            confirmCalls++;
+            const err: any = new Error("expired");
+            err.code = "auth/session-expired";
+            throw err;
+          },
+        }),
+      }),
+      onAuthStateChanged: (_auth: any, cb: (u: any) => void) => {
+        listenerCb = cb;
+        return () => {
+          listenerCb = null;
+        };
+      },
+    },
+  });
+
+  // 4a. Matching auto-verified currentUser recovers token on auth/session-expired and marks consumed
+  const p2Conf = await p2Auth.firebaseSendPhoneOtp("9898000001", null);
+  currentNativeUser = {
+    phoneNumber: "+919898000001",
+    getIdToken: async (force?: boolean) => (force ? "auto-verified-token-fresh" : "auto-verified-token"),
+  };
+  assert.strictEqual(await p2Auth.firebaseConfirmPhoneOtp(p2Conf, "123456"), "auto-verified-token-fresh");
+  assert.strictEqual(confirmCalls, 1);
+  assert.strictEqual(p2Auth.getPendingPhoneConfirmation(), null);
+
+  // 4b. Re-submitting consumed confirmation throws auth/session-expired without calling native confirm() again
+  await assert.rejects(() => p2Auth.firebaseConfirmPhoneOtp(p2Conf, "123456"), { code: "auth/session-expired" });
+  assert.strictEqual(confirmCalls, 1, "Consumed confirmation must never call native confirm() twice");
+
+  // 4c. Wrong phone number MUST NOT recover (zero bypass)
+  confirmCalls = 0;
+  const p2ConfWrong = await p2Auth.firebaseSendPhoneOtp("9898000002", null);
+  currentNativeUser = {
+    phoneNumber: "+919999900000",
+    getIdToken: async () => "wrong-user-token",
+  };
+  await assert.rejects(() => p2Auth.firebaseConfirmPhoneOtp(p2ConfWrong, "123456"), { code: "auth/session-expired" });
+  assert.strictEqual(confirmCalls, 1);
+  assert.strictEqual(await p2Auth.consumeAutoVerifiedNativeIdToken("9898000002", currentNativeUser), null);
+
+  // 4d. subscribeNativeAuthStateChanged + consumeAutoVerifiedNativeIdToken succeeds for matching phone
+  const unsub = p2Auth.subscribeNativeAuthStateChanged((u: any) => {
+    currentNativeUser = u;
+  });
+  await p2Auth.firebaseSendPhoneOtp("9898000003", null);
+  assert.ok(listenerCb, "Native onAuthStateChanged listener must register");
+  (listenerCb as any)({
+    phoneNumber: "+919898000003",
+    getIdToken: async () => "listener-auto-token",
+  });
+  assert.strictEqual(await p2Auth.consumeAutoVerifiedNativeIdToken("9898000003"), "listener-auto-token");
+  assert.strictEqual(await p2Auth.consumeAutoVerifiedNativeIdToken("9898000003"), null, "Auto-verified token must only be consumed once");
+  assert.strictEqual(await p2Auth.getNativeFirebaseIdToken(true), "listener-auto-token");
+  unsub();
+  assert.strictEqual(listenerCb, null);
+  console.log("PASS 4: Phase 2 Android auto-verification, matching-phone guard, consumed-session protection, and native AuthContext helper verified.");
 }
 
 if (typeof require !== "undefined" && require.main === module) {
