@@ -12,12 +12,14 @@ import { ResendOtpRow } from "@/src/components/ResendOtpRow";
 import { useAuth } from "@/src/context/AuthContext";
 import {
   clearPendingPhoneConfirmation,
+  consumeAutoVerifiedNativeIdToken,
   destroyFirebaseRecaptcha,
   firebaseConfirmPhoneOtp,
   firebaseSendPhoneOtp,
   getPendingPhoneConfirmation,
   isFirebaseConfigured,
   mapPhoneOtpError,
+  subscribeNativeAuthStateChanged,
 } from "@/src/hooks/useFirebaseAuth";
 import { useResendCooldown } from "@/src/hooks/useResendCooldown";
 import { Spacing } from "@/src/theme/tokens";
@@ -31,12 +33,36 @@ export default function Otp() {
   const [resendBusy, setResendBusy] = useState(false);
   const [resendMsg, setResendMsg] = useState<string>();
   const recaptchaAnchorRef = useRef<View | null>(null);
+  const autoVerifyingRef = useRef(false);
   const { cooldown, startCooldown } = useResendCooldown(60);
 
   useEffect(() => {
     startCooldown(60);
     return () => destroyFirebaseRecaptcha();
   }, [startCooldown]);
+
+  useEffect(() => {
+    if (Platform.OS === "web" || firebase !== "1") return;
+    const cleanMobile = String(mobile || "").trim();
+    if (!/^\d{10}$/.test(cleanMobile)) return;
+    return subscribeNativeAuthStateChanged(async (fbUser) => {
+      if (!fbUser || autoVerifyingRef.current) return;
+      try {
+        const idToken = await consumeAutoVerifiedNativeIdToken(cleanMobile, fbUser);
+        if (!idToken) return;
+        autoVerifyingRef.current = true;
+        const storedRef = (await storage.getItem("nyaysetu_pending_referral", "")) || undefined;
+        const effectiveRef = referral ? String(referral).trim() : storedRef;
+        const { is_profile_complete, profile_completed } = await firebaseExchange(idToken, effectiveRef);
+        await storage.removeItem("nyaysetu_pending_referral");
+        const isComplete = profile_completed ?? is_profile_complete ?? true;
+        router.replace((isComplete ? "/(tabs)/home" : "/profile-completion") as any);
+      } catch (e: any) {
+        autoVerifyingRef.current = false;
+        setErr(mapPhoneOtpError(e, "Verification failed. Please try again."));
+      }
+    });
+  }, [firebase, mobile, referral]);
 
   const resend = async () => {
     if (resendBusy || cooldown > 0) return;
@@ -48,6 +74,7 @@ export default function Otp() {
     setErr(undefined);
     setResendMsg(undefined);
     setResendBusy(true);
+    autoVerifyingRef.current = false;
     try {
       if (firebase === "1" && isFirebaseConfigured() && (Platform.OS !== "web" || recaptchaAnchorRef.current)) {
         await firebaseSendPhoneOtp(
@@ -70,6 +97,7 @@ export default function Otp() {
 
   const submit = async () => {
     setErr(undefined);
+    if (autoVerifyingRef.current) return;
     if (!/^\d{6}$/.test(otp)) {
       setErr("Enter the 6-digit OTP");
       return;
@@ -81,9 +109,21 @@ export default function Otp() {
       if (firebase === "1") {
         const confirmation = getPendingPhoneConfirmation();
         if (!confirmation) {
+          if (Platform.OS !== "web") {
+            const recovered = await consumeAutoVerifiedNativeIdToken(String(mobile || "").trim());
+            if (recovered) {
+              autoVerifyingRef.current = true;
+              const { is_profile_complete, profile_completed } = await firebaseExchange(recovered, effectiveRef);
+              await storage.removeItem("nyaysetu_pending_referral");
+              const isComplete = profile_completed ?? is_profile_complete ?? true;
+              router.replace((isComplete ? "/(tabs)/home" : "/profile-completion") as any);
+              return;
+            }
+          }
           setErr("OTP session expired. Please go back and request a new OTP.");
           return;
         }
+        autoVerifyingRef.current = true;
         const idToken = await firebaseConfirmPhoneOtp(confirmation, otp);
         const { is_new, is_profile_complete, profile_completed } = await firebaseExchange(idToken, effectiveRef);
         await storage.removeItem("nyaysetu_pending_referral");
@@ -96,6 +136,7 @@ export default function Otp() {
       const isComplete = profile_completed ?? is_profile_complete ?? true;
       router.replace((isComplete ? "/(tabs)/home" : "/profile-completion") as any);
     } catch (e: any) {
+      autoVerifyingRef.current = false;
       setErr(mapPhoneOtpError(e, "Verification failed. Please try again."));
     }
   };

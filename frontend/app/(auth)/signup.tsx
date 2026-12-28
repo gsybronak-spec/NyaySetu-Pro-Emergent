@@ -14,12 +14,14 @@ import { useAuth } from "@/src/context/AuthContext";
 import { api } from "@/src/api/client";
 import {
   clearPendingPhoneConfirmation,
+  consumeAutoVerifiedNativeIdToken,
   destroyFirebaseRecaptcha,
   firebaseConfirmPhoneOtp,
   firebaseSendPhoneOtp,
   getPendingPhoneConfirmation,
   isFirebaseConfigured,
   mapPhoneOtpError,
+  subscribeNativeAuthStateChanged,
 } from "@/src/hooks/useFirebaseAuth";
 import { useResendCooldown } from "@/src/hooks/useResendCooldown";
 import { Spacing } from "@/src/theme/tokens";
@@ -34,6 +36,7 @@ export default function Signup() {
   // verification happen entirely in Firebase); the account is then created via
   // the verified-token exchange instead of the legacy OTP record.
   const [usedFirebase, setUsedFirebase] = useState(false);
+  const autoVerifyingRef = useRef(false);
   // Destroy the invisible reCAPTCHA widget when leaving the screen so no stale
   // widget/iframe is ever left behind (one verifier at a time).
   useEffect(() => () => destroyFirebaseRecaptcha(), []);
@@ -72,6 +75,7 @@ export default function Signup() {
       return;
     }
     setOtpBusy(true);
+    autoVerifyingRef.current = false;
     clearPendingPhoneConfirmation();
     try {
       // Firebase Phone Auth sends the SMS and verifies the OTP (invisible
@@ -111,8 +115,45 @@ export default function Signup() {
     }
   };
 
+  const completeFirebaseSignup = async (idToken: string) => {
+    const { is_new, is_profile_complete, profile_completed } = await firebaseExchange(idToken, referral.trim() || undefined);
+    if (!is_new) {
+      // Existing registered user verified via OTP — log in directly (never show 'already exists' error)
+      const isComplete = profile_completed ?? is_profile_complete ?? true;
+      router.replace((isComplete ? "/(tabs)/home" : "/profile-completion") as any);
+      return;
+    }
+    // New account: attach the chosen password + profile fields to the
+    // Firebase-created user so mobile/email + password login also works.
+    if (password) await api.setPassword(password);
+    const profile: Record<string, string> = {};
+    if (name.trim()) profile.name = name.trim();
+    if (email.trim()) profile.email = email.trim().toLowerCase();
+    if (Object.keys(profile).length) await api.updateProfile(profile);
+    router.replace("/(auth)/onboarding");
+  };
+
+  useEffect(() => {
+    if (Platform.OS === "web" || !otpSent || !usedFirebase) return;
+    const cleanMobile = mobile.trim();
+    if (!/^\d{10}$/.test(cleanMobile)) return;
+    return subscribeNativeAuthStateChanged(async (fbUser) => {
+      if (!fbUser || autoVerifyingRef.current) return;
+      try {
+        const idToken = await consumeAutoVerifiedNativeIdToken(cleanMobile, fbUser);
+        if (!idToken) return;
+        autoVerifyingRef.current = true;
+        await completeFirebaseSignup(idToken);
+      } catch (e: any) {
+        autoVerifyingRef.current = false;
+        setOtpErr(mapPhoneOtpError(e, "Account creation failed. Please try again."));
+      }
+    });
+  }, [otpSent, usedFirebase, mobile, password, name, email, referral]);
+
   const createAccount = async () => {
     setOtpErr(undefined);
+    if (autoVerifyingRef.current) return;
     if (!/^\d{6}$/.test(otp)) {
       setOtpErr("Enter the 6-digit OTP");
       return;
@@ -121,25 +162,20 @@ export default function Signup() {
       if (usedFirebase) {
         const confirmation = getPendingPhoneConfirmation();
         if (!confirmation) {
+          if (Platform.OS !== "web") {
+            const recovered = await consumeAutoVerifiedNativeIdToken(mobile.trim());
+            if (recovered) {
+              autoVerifyingRef.current = true;
+              await completeFirebaseSignup(recovered);
+              return;
+            }
+          }
           setOtpErr("OTP session expired. Please go back and request a new OTP.");
           return;
         }
+        autoVerifyingRef.current = true;
         const idToken = await firebaseConfirmPhoneOtp(confirmation, otp.trim());
-        const { is_new, is_profile_complete, profile_completed } = await firebaseExchange(idToken, referral.trim() || undefined);
-        if (!is_new) {
-          // Existing registered user verified via OTP — log in directly (never show 'already exists' error)
-          const isComplete = profile_completed ?? is_profile_complete ?? true;
-          router.replace((isComplete ? "/(tabs)/home" : "/profile-completion") as any);
-          return;
-        }
-        // New account: attach the chosen password + profile fields to the
-        // Firebase-created user so mobile/email + password login also works.
-        if (password) await api.setPassword(password);
-        const profile: Record<string, string> = {};
-        if (name.trim()) profile.name = name.trim();
-        if (email.trim()) profile.email = email.trim().toLowerCase();
-        if (Object.keys(profile).length) await api.updateProfile(profile);
-        router.replace("/(auth)/onboarding");
+        await completeFirebaseSignup(idToken);
         return;
       }
       const res = await registerAccount({
@@ -157,6 +193,7 @@ export default function Signup() {
       }
       router.replace("/(auth)/onboarding");
     } catch (e: any) {
+      autoVerifyingRef.current = false;
       setOtpErr(mapPhoneOtpError(e, "Account creation failed. Please try again."));
     }
   };
@@ -287,6 +324,7 @@ export default function Signup() {
                   sentMessage={resendMsg}
                   onResend={() => sendOtp(true)}
                   onChangeNumber={() => {
+                    autoVerifyingRef.current = false;
                     clearPendingPhoneConfirmation();
                     setOtpSent(false);
                     setOtp("");

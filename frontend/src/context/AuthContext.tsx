@@ -3,7 +3,7 @@ import { AppState, Platform } from "react-native";
 import { onAuthStateChanged } from "firebase/auth";
 import { api, getRefreshToken, getToken, invalidateApiCache, setOnUnauthorized, setTokens } from "@/src/api/client";
 import { setCachedWallet } from "@/src/constants/plans";
-import { firebaseSignOutClient } from "@/src/hooks/useFirebaseAuth";
+import { firebaseSignOutClient, getNativeFirebaseIdToken } from "@/src/hooks/useFirebaseAuth";
 import { getFirebaseAuth } from "@/src/firebase/config";
 import { storage } from "@/src/utils/storage";
 import { catalogCache } from "@/src/services/catalogCache";
@@ -188,18 +188,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Firebase web auth restores session asynchronously via onAuthStateChanged (deferred below),
       // so currentUser is always null on cold boot anyway.
       if (Platform.OS !== "web") {
-        const fbAuth = getFirebaseAuth();
-        if (fbAuth?.currentUser) {
-          try {
+        try {
+          const idToken = await getNativeFirebaseIdToken(true);
+          if (idToken) {
             console.info("[AuthContext] Active Firebase session detected, establishing backend session...");
-            const idToken = await fbAuth.currentUser.getIdToken(true);
             const res = await api.firebaseAuth(idToken);
             await applyAuthResponse(res);
             setReady(true);
             return;
-          } catch (fbErr) {
-            console.warn("[AuthContext] Firebase startup session restoration failed", fbErr);
           }
+        } catch (fbErr) {
+          console.warn("[AuthContext] Firebase startup session restoration failed", fbErr);
         }
       }
       setUser(null);
@@ -325,19 +324,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // C4: definitive unauthorized callback with Firebase recovery attempt before logout
   useEffect(() => {
     setOnUnauthorized(async () => {
-      const fbAuth = getFirebaseAuth();
-      if (fbAuth?.currentUser) {
-        try {
+      try {
+        const idToken =
+          Platform.OS !== "web"
+            ? await getNativeFirebaseIdToken(true)
+            : await getFirebaseAuth()?.currentUser?.getIdToken(true);
+        if (idToken) {
           console.info("[AuthContext] Backend session rejected, attempting silent Firebase recovery...");
-          const idToken = await fbAuth.currentUser.getIdToken(true);
           const res = await api.firebaseAuth(idToken);
           await setTokens(res.token, res.refresh_token);
           setUser(res.user);
           if (res.user) await storage.set("nyaysetu_user_profile", res.user);
           return;
-        } catch (fbErr) {
-          console.warn("[AuthContext] Firebase re-authentication recovery failed", fbErr);
         }
+      } catch (fbErr) {
+        console.warn("[AuthContext] Firebase re-authentication recovery failed", fbErr);
       }
       setUser(null);
       await storage.remove("nyaysetu_user_profile");

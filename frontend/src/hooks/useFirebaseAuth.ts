@@ -50,6 +50,8 @@ function callNativeAuth(fnName: string, authInstance: any, ...args: any[]) {
 export { firebaseConfigured };
 
 let pendingConfirmation: any | null = null;
+let pendingNativeSession: { phoneE164: string; consumed: boolean; confirmation?: any } | null = null;
+const consumedConfirmations = new WeakSet<object>();
 let activeVerifier: RecaptchaVerifier | null = null;
 
 function isVerifierValid(verifier: RecaptchaVerifier | null): boolean {
@@ -105,6 +107,63 @@ export function getPendingPhoneConfirmation(): any | null {
 
 export function clearPendingPhoneConfirmation() {
   pendingConfirmation = null;
+  pendingNativeSession = null;
+}
+
+function getNativeUserIdToken(fbUser: any, forceRefresh = false): Promise<string> {
+  if (typeof fbUser?.getIdToken === 'function') {
+    return fbUser.getIdToken(forceRefresh);
+  }
+  return nativeAuthMod.getIdToken(fbUser, forceRefresh);
+}
+
+export function getNativeFirebaseCurrentUser(): any | null {
+  if (Platform.OS === 'web') return null;
+  const auth = getNativeAuth();
+  return auth?.currentUser ?? null;
+}
+
+export async function getNativeFirebaseIdToken(forceRefresh = true): Promise<string | null> {
+  if (Platform.OS === 'web') return null;
+  const fbUser = getNativeFirebaseCurrentUser();
+  if (!fbUser) return null;
+  return await getNativeUserIdToken(fbUser, forceRefresh);
+}
+
+export function subscribeNativeAuthStateChanged(listener: (fbUser: any | null) => void): () => void {
+  if (Platform.OS === 'web') return () => {};
+  const auth = getNativeAuth();
+  if (!auth) return () => {};
+  try {
+    if (typeof nativeAuthMod?.onAuthStateChanged === 'function') {
+      return nativeAuthMod.onAuthStateChanged(auth, listener);
+    }
+    if (typeof auth.onAuthStateChanged === 'function') {
+      return auth.onAuthStateChanged(listener);
+    }
+  } catch (e) {
+    console.warn('[useFirebaseAuth] native onAuthStateChanged failed', e);
+  }
+  return () => {};
+}
+
+export async function consumeAutoVerifiedNativeIdToken(
+  expectedMobile10: string,
+  fbUser?: any | null
+): Promise<string | null> {
+  if (Platform.OS === 'web') return null;
+  const expectedPhone = `+91${expectedMobile10}`;
+  const session = pendingNativeSession;
+  if (!session || session.consumed || session.phoneE164 !== expectedPhone) return null;
+  const user = fbUser ?? getNativeFirebaseCurrentUser();
+  if (!user || user.phoneNumber !== expectedPhone) return null;
+  session.consumed = true;
+  if (session.confirmation && typeof session.confirmation === 'object') {
+    consumedConfirmations.add(session.confirmation);
+  }
+  pendingConfirmation = null;
+  pendingNativeSession = null;
+  return await getNativeUserIdToken(user, true);
 }
 
 export function isFirebaseConfigured(): boolean {
@@ -218,6 +277,7 @@ export async function firebaseSendPhoneOtp(
   forceResend = false
 ): Promise<any | null> {
   pendingConfirmation = null;
+  pendingNativeSession = null;
   if (Platform.OS === 'web') {
     const auth = getFirebaseAuth();
     if (!auth) return null;
@@ -261,13 +321,21 @@ export async function firebaseSendPhoneOtp(
     try {
       // Use auth.signInWithPhoneNumber(phone, forceResend) directly so RNFB's
       // mForceResendingToken is preserved on native resend requests.
+      const phoneE164 = `+91${mobile10}`;
+      pendingNativeSession = { phoneE164, consumed: false };
       const result =
         typeof auth.signInWithPhoneNumber === 'function'
           ? await auth.signInWithPhoneNumber(`+91${mobile10}`, Boolean(forceResend))
           : await callNativeAuth('signInWithPhoneNumber', auth, `+91${mobile10}`);
-      pendingConfirmation = result;
+      if (pendingNativeSession && !pendingNativeSession.consumed && pendingNativeSession.phoneE164 === phoneE164) {
+        pendingNativeSession.confirmation = result;
+        pendingConfirmation = result;
+      } else if (result && typeof result === 'object') {
+        consumedConfirmations.add(result);
+      }
       return result;
     } catch (e: any) {
+      pendingNativeSession = null;
       logPhoneOtpFailure(forceResend ? 'native_resend' : 'native_send', e);
       throw e;
     }
@@ -326,11 +394,44 @@ export async function firebaseConfirmPhoneOtp(
   confirmation: any,
   otp: string
 ): Promise<string> {
+  if (Platform.OS !== 'web') {
+    const session = pendingNativeSession;
+    const isConsumed =
+      Boolean(session?.consumed) ||
+      Boolean(confirmation && typeof confirmation === 'object' && consumedConfirmations.has(confirmation));
+    if (isConsumed) {
+      const err: any = new Error('Verification session expired. Please request a new OTP and try again.');
+      err.code = 'auth/session-expired';
+      throw err;
+    }
+    try {
+      const cred = await confirmation.confirm(otp);
+      const idToken = await getNativeUserIdToken(cred.user, false);
+      if (session) session.consumed = true;
+      if (confirmation && typeof confirmation === 'object') consumedConfirmations.add(confirmation);
+      pendingConfirmation = null;
+      pendingNativeSession = null;
+      return idToken;
+    } catch (e: any) {
+      const code = e?.code as string | undefined;
+      if (code === 'auth/session-expired' || code === 'auth/code-expired') {
+        // RNFB signInWithPhoneNumber may silently complete via onVerificationCompleted,
+        // leaving currentUser verified for this exact phone while manual confirm fails.
+        const expectedMobile10 = session?.phoneE164?.startsWith('+91') ? session.phoneE164.slice(3) : '';
+        if (expectedMobile10) {
+          const recoveredToken = await consumeAutoVerifiedNativeIdToken(expectedMobile10);
+          if (recoveredToken) return recoveredToken;
+        }
+        if (session) session.consumed = true;
+        if (confirmation && typeof confirmation === 'object') consumedConfirmations.add(confirmation);
+        pendingConfirmation = null;
+        pendingNativeSession = null;
+      }
+      throw e;
+    }
+  }
   const cred = await confirmation.confirm(otp);
-  const idToken =
-    typeof cred.user?.getIdToken === 'function'
-      ? await cred.user.getIdToken()
-      : await nativeAuthMod.getIdToken(cred.user);
+  const idToken = await cred.user.getIdToken();
   pendingConfirmation = null;
   return idToken;
 }
