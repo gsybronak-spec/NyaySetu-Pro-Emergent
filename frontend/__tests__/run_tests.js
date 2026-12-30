@@ -58,6 +58,7 @@ const { runDastavejiPuravaListTests } = require("./test_dastaveji_purava_list.te
 const { runGlobalDropdownClearTests } = require("./test_global_dropdown_clear.test.ts");
 const { runWithdrawPurshisTests } = require("./test_withdraw_purshis.test.ts");
 const { runSogandnamuNakalMateTests } = require("./test_sogandnamu_nakal_mate.test.ts");
+const { runCertifiedUncertifiedCopyTests } = require("./test_certified_uncertified_copy.test.ts");
 (async () => {
   await runDraftBulkDeleteTests();
   await runFinalUIFixesTests();
@@ -78,6 +79,7 @@ const { runSogandnamuNakalMateTests } = require("./test_sogandnamu_nakal_mate.te
   runGlobalDropdownClearTests();
   runWithdrawPurshisTests();
   runSogandnamuNakalMateTests();
+  runCertifiedUncertifiedCopyTests();
   require("./verify_browser_behavior.js");
 })().catch((err) => {
   console.error("Test runner failed:", err);

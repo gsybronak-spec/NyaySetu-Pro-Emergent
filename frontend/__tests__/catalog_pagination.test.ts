@@ -6,14 +6,14 @@ export function runCatalogPaginationTests() {
   console.log("=== EXECUTING TEMPLATE CATALOG PAGINATION TESTS ===");
   const PAGE_SIZE = 10;
 
-  // 1. Verifies total active templates in catalog is 31 catalog pairs (30 unique logical baseKeys)
+  // 1. Verifies total active templates in catalog is 32 catalog pairs (31 unique logical baseKeys)
   const pairs = getActiveTemplatePairs();
-  assert.strictEqual(pairs.length, 31, `Expected 31 pairs, got ${pairs.length}`);
+  assert.strictEqual(pairs.length, 32, `Expected 32 pairs, got ${pairs.length}`);
 
   const baseKeys = pairs.map((p) => p.baseKey);
   const uniqueKeys = new Set(baseKeys);
-  assert.strictEqual(uniqueKeys.size, 30, `Expected 30 unique baseKeys, got ${uniqueKeys.size}`);
-  console.log("Test 1 PASS: Total active templates = 31 pairs (30 unique bilingual baseKeys)");
+  assert.strictEqual(uniqueKeys.size, 31, `Expected 31 unique baseKeys, got ${uniqueKeys.size}`);
+  console.log("Test 1 PASS: Total active templates = 32 pairs (31 unique bilingual baseKeys)");
 
   // 2. Verifies initial batch displays exactly 10 templates
   let visibleCount = PAGE_SIZE;
@@ -26,21 +26,21 @@ export function runCatalogPaginationTests() {
   visibleCount += PAGE_SIZE;
   const secondBatch = pairs.slice(0, visibleCount);
   assert.strictEqual(secondBatch.length, 20, `Expected 20 in second batch, got ${secondBatch.length}`);
-  assert.strictEqual(visibleCount < pairs.length, true, "hasMore should still be true (11 remaining)");
-  assert.strictEqual(pairs.length - visibleCount, 11, `Expected 11 remaining, got ${pairs.length - visibleCount}`);
-  console.log("Test 3 PASS: First 'See More' click reveals 20 templates (11 remaining, hasMore = true)");
+  assert.strictEqual(visibleCount < pairs.length, true, "hasMore should still be true (12 remaining)");
+  assert.strictEqual(pairs.length - visibleCount, 12, `Expected 12 remaining, got ${pairs.length - visibleCount}`);
+  console.log("Test 3 PASS: First 'See More' click reveals 20 templates (12 remaining, hasMore = true)");
 
-  // 4. Verifies second & third click on 'See More' reveals all 31 templates and disables/hides button
+  // 4. Verifies second & third click on 'See More' reveals all 32 templates and disables/hides button
   visibleCount += PAGE_SIZE;
   const thirdBatch = pairs.slice(0, visibleCount);
   assert.strictEqual(thirdBatch.length, 30, `Expected 30 in third batch, got ${thirdBatch.length}`);
-  assert.strictEqual(visibleCount < pairs.length, true, "hasMore should still be true (1 remaining)");
+  assert.strictEqual(visibleCount < pairs.length, true, "hasMore should still be true (2 remaining)");
   visibleCount += PAGE_SIZE;
   const finalBatch = pairs.slice(0, visibleCount);
-  assert.strictEqual(finalBatch.length, 31, `Expected 31 in final batch, got ${finalBatch.length}`);
+  assert.strictEqual(finalBatch.length, 32, `Expected 32 in final batch, got ${finalBatch.length}`);
   const hasMore = visibleCount < pairs.length;
   assert.strictEqual(hasMore, false, "hasMore should be false once all templates revealed");
-  console.log("Test 4 PASS: Revealing remaining batches shows all 31 templates (hasMore = false, button hides)");
+  console.log("Test 4 PASS: Revealing remaining batches shows all 32 templates (hasMore = false, button hides)");
 
   // 5. Verifies pagination resets to 10 when category or search filter changes
   const cat = "Criminal";
