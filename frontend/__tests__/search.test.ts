@@ -33,6 +33,7 @@ const AUTHORITATIVE_27_BASE_KEYS = new Set([
   "dastaveji_purava_list",
   "withdraw_purshis",
   "sogandnamu_nakal_mate",
+  "certified_uncertified_copy_application",
 ]);
 
 const AUTHORITATIVE_GU_IDS = new Set<string>();
@@ -116,14 +117,14 @@ function runAllTests() {
   let failedCount = 0;
   let phantomIdCount = 0;
 
-  // Verify baseline metadata integrity (31 catalog entries across 30 unique baseKeys)
-  if (TEMPLATE_LOGICAL_PAIRS.length !== 31) {
-    console.error(`FAILURE: Expected exactly 31 logical pairs, got ${TEMPLATE_LOGICAL_PAIRS.length}`);
+  // Verify baseline metadata integrity (32 catalog entries across 31 unique baseKeys)
+  if (TEMPLATE_LOGICAL_PAIRS.length !== 32) {
+    console.error(`FAILURE: Expected exactly 32 logical pairs, got ${TEMPLATE_LOGICAL_PAIRS.length}`);
     process.exit(1);
   }
   const presentKeys = new Set(TEMPLATE_LOGICAL_PAIRS.map((p) => p.baseKey));
-  if (presentKeys.size !== 30) {
-    console.error(`FAILURE: Expected 30 unique baseKeys, got ${presentKeys.size}`);
+  if (presentKeys.size !== 31) {
+    console.error(`FAILURE: Expected 31 unique baseKeys, got ${presentKeys.size}`);
     process.exit(1);
   }
   for (const k of AUTHORITATIVE_27_BASE_KEYS) {

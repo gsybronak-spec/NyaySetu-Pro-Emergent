@@ -1047,6 +1047,8 @@ def render_template(content_template: str, values: dict) -> str:
         or "marking the document" in result.lower()
         or "સોગંદનામું કરનારની સહી" in result
         or "signature of the deponent" in result.lower()
+        or "ડિપોઝિટ પેટે રૂ." in result
+        or "deposited towards deposit" in result.lower()
     ):
         result = re.sub(r"\{\{[^}]+\}\}", "", result)
     else:

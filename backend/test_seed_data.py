@@ -8819,6 +8819,383 @@ Signature of the Deponent
 
 {{mobile_number}}""",
     },
+    {
+        "id": "certified_uncertified_copy_application",
+        "name_en": "Application for Obtaining Certified / Uncertified Copy",
+        "name_gu": "પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા બાબત",
+        "category": "General",
+        "categories": ["Civil", "Criminal", "General"],
+        "status": "published",
+        "aliases": [
+            "certified_uncertified_copy_application",
+            "certified_uncertified_copy_application_gu",
+            "certified_uncertified_copy_application_en",
+            "certified uncertified report",
+            "certified uncertified copy application",
+            "પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા બાબત",
+            "પ્રમાણિત અપ્રમાણિત નકલ મેળવવા બાબત",
+            "પ્રમાણિત અપ્રમાણિત નકલ અરજી",
+            "pramanit apramanit nakal",
+        ],
+        "fields": [
+            {
+                "key": "court_name",
+                "label_en": "Court Name",
+                "label_gu": "કોર્ટનું નામ",
+                "type": "select",
+                "required": True,
+                "source": "case_court",
+                "mode": ["saved_case", "direct_template"],
+                "options": [],
+            },
+            {
+                "key": "district",
+                "label_en": "District",
+                "label_gu": "જિલ્લો",
+                "type": "select",
+                "required": True,
+                "source": "case_district",
+                "mode": ["saved_case", "direct_template"],
+                "options": [],
+            },
+            {
+                "key": "taluka",
+                "label_en": "Taluka (Optional)",
+                "label_gu": "તાલુકો (વૈકલ્પિક)",
+                "type": "select",
+                "required": False,
+                "source": "case_taluka",
+                "mode": ["saved_case", "direct_template"],
+                "options": [],
+            },
+            {
+                "key": "court_designation_details",
+                "label_en": "Court Designation / Presiding Officer Details",
+                "label_gu": "કયા સાહેબની કોર્ટનો કેસ છે તેની વિગત",
+                "type": "text",
+                "required": True,
+                "placeholder_gu": "કયા સાહેબની કોર્ટનો કેસ છે તેની વિગત લખો",
+                "placeholder_en": "Enter court designation / presiding officer details",
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "case_type",
+                "label_en": "Case Type",
+                "label_gu": "કેસ પ્રકાર",
+                "type": "select",
+                "required": True,
+                "source": "case_type",
+                "mode": ["saved_case", "direct_template"],
+                "options": [],
+            },
+            {
+                "key": "case_number",
+                "label_en": "Case Number",
+                "label_gu": "કેસ નંબર",
+                "type": "text",
+                "required": True,
+                "placeholder_gu": "દા.ત. ૧૦૧/૨૦૨૪",
+                "placeholder_en": "e.g. 101/2024",
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "date_type",
+                "label_en": "Date Type",
+                "label_gu": "તારીખનો પ્રકાર",
+                "type": "radio",
+                "required": True,
+                "default": "muddat_date",
+                "options": [
+                    {"value": "muddat_date", "label_gu": "મુદ્દત તારીખ", "label_en": "Adjournment Date"},
+                    {"value": "judgment_date", "label_gu": "ફેંસલ તારીખ", "label_en": "Judgment Date"},
+                ],
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "selected_date",
+                "label_en": "Selected Date",
+                "label_gu": "તારીખ (મુદ્દત / ફેંસલ)",
+                "type": "date",
+                "required": True,
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "party_1_role",
+                "label_en": "Party 1 Role",
+                "label_gu": "પક્ષકાર-૧ની ભૂમિકા",
+                "type": "radio",
+                "required": True,
+                "default": "ફરીયાદી",
+                "options": [
+                    {"value": "ફરીયાદી", "label_gu": "ફરીયાદી", "label_en": "Complainant"},
+                    {"value": "અરજદાર", "label_gu": "અરજદાર", "label_en": "Applicant"},
+                    {"value": "વાદી", "label_gu": "વાદી", "label_en": "Plaintiff"},
+                ],
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "party_1_name",
+                "label_en": "Party 1 Name",
+                "label_gu": "પક્ષકાર-૧ નું નામ",
+                "type": "text",
+                "required": True,
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "party_2_role",
+                "label_en": "Party 2 Role",
+                "label_gu": "પક્ષકાર-૨ની ભૂમિકા",
+                "type": "radio",
+                "required": True,
+                "default": "આરોપી",
+                "options": [
+                    {"value": "આરોપી", "label_gu": "આરોપી", "label_en": "Accused"},
+                    {"value": "સામાવાળા", "label_gu": "સામાવાળા", "label_en": "Opponent"},
+                    {"value": "પ્રતિવાદી", "label_gu": "પ્રતિવાદી", "label_en": "Defendant"},
+                ],
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "party_2_name",
+                "label_en": "Party 2 Name",
+                "label_gu": "પક્ષકાર-૨ નું નામ",
+                "type": "text",
+                "required": True,
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "copy_type",
+                "label_en": "Type of Copy",
+                "label_gu": "નકલનો પ્રકાર",
+                "type": "radio",
+                "required": True,
+                "default": "certified",
+                "options": [
+                    {"value": "certified", "label_gu": "પ્રમાણિત", "label_en": "Certified"},
+                    {"value": "uncertified", "label_gu": "અપ્રમાણિત", "label_en": "Uncertified"},
+                ],
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "advocate_for",
+                "label_en": "Advocate For",
+                "label_gu": "કોના તરફે એડવોકેટ",
+                "type": "select",
+                "required": True,
+                "options": [
+                    {"value": "complainant", "label_gu": "ફરીયાદી તરફે", "label_en": "For the Complainant"},
+                    {"value": "applicant", "label_gu": "અરજદાર તરફે", "label_en": "For the Applicant"},
+                    {"value": "plaintiff", "label_gu": "વાદી તરફે", "label_en": "For the Plaintiff"},
+                    {"value": "accused", "label_gu": "આરોપી તરફે", "label_en": "For the Accused"},
+                    {"value": "opponent", "label_gu": "સામાવાળા તરફે", "label_en": "For the Opponent"},
+                    {"value": "defendant", "label_gu": "પ્રતિવાદી તરફે", "label_en": "For the Defendant"},
+                ],
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "copy_reason",
+                "label_en": "Reason for Copy",
+                "label_gu": "નકલ માંગવાનું કારણ",
+                "type": "select",
+                "required": True,
+                "options": [
+                    {"value": "study", "label_gu": "અભ્યાસ", "label_en": "Study"},
+                    {"value": "judicial_proceedings", "label_gu": "ન્યાયિક કાર્યવાહી", "label_en": "Judicial proceedings"},
+                    {"value": "appeal_submission", "label_gu": "અપીલના કામે રજૂ કરવા", "label_en": "Submission in appeal"},
+                    {"value": "other", "label_gu": "અન્ય", "label_en": "Other"},
+                ],
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "copy_reason_custom",
+                "label_en": "Specify Reason",
+                "label_gu": "અન્ય કારણ લખો",
+                "type": "text",
+                "required": True,
+                "depends_on": "copy_reason",
+                "show_when": "other",
+                "placeholder_gu": "નકલ માંગવાનું અન્ય કારણ લખો",
+                "placeholder_en": "Enter custom reason",
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "document_details",
+                "label_en": "Document Details",
+                "label_gu": "દસ્તાવેજોની વિગત",
+                "type": "textarea",
+                "required": True,
+                "placeholder_gu": "જેમ કે આંક - ૧,૫,૭, તથા પાસપોર્ટની અરજી તથા તે લગત થયેલ હુકમ",
+                "placeholder_en": "e.g. Exhibit 1, 5, 7, passport application and related order",
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "number_of_copies",
+                "label_en": "Number of Copies",
+                "label_gu": "કેટલા નંગ નકલ જોઈએ છે",
+                "type": "number",
+                "required": True,
+                "placeholder_gu": "નકલની સંખ્યા લખો",
+                "placeholder_en": "Enter number of copies",
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "recipient_name",
+                "label_en": "Recipient Name (Optional)",
+                "label_gu": "દસ્તાવેજ કોને આપવાનો તેની વિગત (વૈકલ્પિક)",
+                "type": "text",
+                "required": False,
+                "placeholder_gu": "ખાલી રાખશો તો __________ આવશે",
+                "placeholder_en": "Leave blank to print __________",
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "deposit_amount",
+                "label_en": "Deposit Amount (Optional)",
+                "label_gu": "ડિપોઝિટ પેટે રકમ (વૈકલ્પિક)",
+                "type": "text",
+                "required": False,
+                "placeholder_gu": "ખાલી રાખશો તો _____ આવશે",
+                "placeholder_en": "Leave blank to print _____",
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "date",
+                "label_en": "Date",
+                "label_gu": "તારીખ",
+                "type": "date",
+                "required": True,
+                "default": "today",
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "place",
+                "label_en": "Place",
+                "label_gu": "સ્થળ",
+                "type": "text",
+                "required": False,
+                "auto_fill": True,
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "advocate_name",
+                "label_en": "Advocate Designation",
+                "label_gu": "ના એડવોકેટ",
+                "type": "text",
+                "required": False,
+                "auto_fill": True,
+                "mode": ["saved_case", "direct_template"],
+            },
+            {
+                "key": "mobile_number",
+                "label_en": "Mobile Number (Optional)",
+                "label_gu": "મોબાઈલ નંબર",
+                "type": "mobile",
+                "required": False,
+                "mode": ["saved_case", "direct_template"],
+            },
+        ],
+        "settings": {
+            "page_size": "A4",
+            "margin_top_cm": 2.0,
+            "margin_bottom_cm": 2.0,
+            "margin_left_cm": 4.0,
+            "margin_right_cm": 4.0,
+            "gujarati_font": "LohitGujarati",
+            "gujarati_font_docx": "Lohit Gujarati",
+            "english_font": "Times-Roman",
+            "english_font_docx": "Times New Roman",
+            "body_size": 13,
+            "heading_size": 15,
+            "body_size_en": 13,
+            "heading_size_en": 15,
+            "line_spacing": 18.0,
+            "line_spacing_en": 16.5,
+            "paragraph_spacing": 5.0,
+            "first_line_indent_pt": 28.35,
+            "block_align": [
+                {"contains": "મુકામ :-", "align": "center", "bold": True, "indent": False},
+                {"prefix": "Place:", "position": 2, "align": "center", "bold": True, "indent": False},
+                {"contains": "બાબત :", "align": "center", "bold": True, "underline": True, "indent": False},
+                {"contains": "Subject:", "align": "center", "bold": True, "underline": True, "indent": False},
+                {"contains": "સદર કામમા અમો", "align": "justify", "indent": True},
+                {"contains": "સદર કેસમાંથી અમોને", "align": "justify", "indent": True},
+                {"contains": "સદર નકલ અમો નીચે સહી કરનારને", "align": "justify", "indent": True},
+                {"contains": "In the above matter,", "align": "justify", "indent": True},
+                {"contains": "From the aforesaid case,", "align": "justify", "indent": True},
+                {"contains": "The said copies may please be delivered", "align": "justify", "indent": True},
+                {"contains": "તારીખ :", "align": "left", "indent": False},
+                {"contains": "સ્થળ :", "align": "left", "indent": False},
+                {"contains": "Date:", "align": "left", "indent": False},
+                {"contains": "Place:", "align": "left", "indent": False},
+                {"contains": "----------", "align": "right", "indent": False},
+                {"contains": "--------------------", "align": "right", "indent": False},
+            ],
+        },
+        "content_gu": """મહેરબાન {{court_name}} સાહેબશ્રીની કોર્ટમાં,
+મુકામ :- {{taluka_place}}
+
+[TABLE_START cols="58.4,41.6" align="right,left"]
+[RIGHT] | {{court_designation_details}}
+[RIGHT]{{case_type}} નં. : | {{case_number}}
+[RIGHT]{{date_type_label}} :- | {{selected_date}}
+[TABLE_END]
+
+{{party_1_role}} :- {{party_1_name}}
+વિરુદ્ધ
+{{party_2_role}} :- {{party_2_name}}
+
+બાબત : {{copy_type_label}} નકલ મેળવવા બાબત...
+
+સદર કામમા અમો {{advocate_for_role}}ના એડવોકેટની આપ નામદાર કોર્ટને નમ્ર અરજ છે કે...
+
+સદર કેસમાંથી અમોને નીચે જણાવેલ દસ્તાવેજની સહી-સિક્કાવાળી {{copy_type_label}} નકલની {{copy_reason_text}} અર્થે જરૂરીયાત હોય, સહિ-સિક્કાવાળી {{copy_type_label}} નકલ તાત્કાલીક આપવા મહેરબાની કરશોજી.
+
+[TABLE_START cols="64.6,35.4" align="left,center"]
+[HEADER] [CENTER] માંગેલ દસ્તાવેજ ની વિગત | [CENTER] કુલ નંગ
+{{document_details}} | {{number_of_copies}}
+[TABLE_END]
+
+સદર નકલ અમો નીચે સહી કરનારને અથવા અમારા વતી {{recipient_display}} ને આપશોજી. જે નકલ માટે ડિપોઝિટ પેટે રૂ. {{deposit_display}} જમા કરાવેલ છે.
+
+તારીખ : {{date}}
+સ્થળ : {{place}}
+
+----------
+{{advocate_signature_text}}
+{{mobile_number}}""",
+        "content_en": """IN THE COURT OF THE HON'BLE {{court_name}},
+Place: {{taluka_place}}
+
+[TABLE_START cols="58.4,41.6" align="right,left"]
+[RIGHT] | {{court_designation_details}}
+[RIGHT]{{case_type}} No. : | {{case_number}}
+[RIGHT]{{date_type_label}} :- | {{selected_date}}
+[TABLE_END]
+
+{{party_1_role}} :- {{party_1_name}}
+Versus
+{{party_2_role}} :- {{party_2_name}}
+
+Subject: Application for Obtaining {{copy_type_label}} Copy...
+
+In the above matter, we, the Advocate for the {{advocate_for_role}}, respectfully submit before this Hon'ble Court that...
+
+From the aforesaid case, we require duly signed and sealed {{copy_type_label}} copy of the documents mentioned below for {{copy_reason_text}}. It is therefore respectfully requested that the signed and sealed {{copy_type_label}} copy be issued expeditiously.
+
+[TABLE_START cols="64.6,35.4" align="left,center"]
+[HEADER] [CENTER] Particulars of Requested Documents | [CENTER] Total Copies
+{{document_details}} | {{number_of_copies}}
+[TABLE_END]
+
+The said copies may please be delivered to the undersigned or to {{recipient_display}} on our behalf. For the said copies, an amount of Rs. {{deposit_display}} has been deposited towards deposit.
+
+Date: {{date}}
+Place: {{place}}
+
+--------------------
+{{advocate_signature_text}}
+{{mobile_number}}""",
+    },
 ]
 
 # Template-level page-size defaults (admin-controlled via template settings).

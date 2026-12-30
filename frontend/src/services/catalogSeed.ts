@@ -2006,6 +2006,7 @@ export const SEED_TEMPLATE_ORDER: string[] = [
   "dastaveji_purava_list",
   "withdraw_purshis",
   "sogandnamu_nakal_mate",
+  "certified_uncertified_copy_application",
 ];
 
 export const SEED_PUBLISHED_TEMPLATES: any[] = [
@@ -2156,6 +2157,14 @@ export const SEED_PUBLISHED_TEMPLATES: any[] = [
     template_id: "sogandnamu_nakal_mate",
     name_gu: "સોગંદનામું – પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા માટે",
     name_en: "Affidavit for Obtaining Certified / Uncertified Copy",
+    category: "General",
+    categories: ["Civil", "Criminal", "General"],
+  },
+  {
+    id: "certified_uncertified_copy_application",
+    template_id: "certified_uncertified_copy_application",
+    name_gu: "પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા બાબત",
+    name_en: "Application for Obtaining Certified / Uncertified Copy",
     category: "General",
     categories: ["Civil", "Criminal", "General"],
   },

@@ -663,6 +663,38 @@ export const TEMPLATE_LOGICAL_PAIRS: TemplateLogicalPair[] = [
       "પ્રમાણિત અપ્રમાણિત નકલ સોગંદનામું",
     ],
   },
+  {
+    baseKey: "certified_uncertified_copy_application",
+    guId: "certified_uncertified_copy_application",
+    enId: "certified_uncertified_copy_application",
+    name_gu: "પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા બાબત",
+    name_en: "Application for Obtaining Certified / Uncertified Copy",
+    category: "General",
+    categories: ["Civil", "Criminal", "General"],
+    description_gu: "કેસમાંથી સહી-સિક્કાવાળી પ્રમાણિત અથવા અપ્રમાણિત નકલ મેળવવા માટેની અરજી",
+    description_en: "Application for obtaining signed and sealed certified or uncertified copies of court documents",
+    keywords_gu: [
+      "પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા બાબત",
+      "પ્રમાણિત અપ્રમાણિત નકલ",
+      "અપ્રમાણિત નકલ",
+      "પ્રમાણિત નકલ",
+      "નકલ મેળવવા",
+    ],
+    keywords_en: [
+      "certified uncertified copy application",
+      "application for obtaining certified uncertified copy",
+      "uncertified copy",
+      "certified uncertified report",
+    ],
+    transliterations: ["pramanit apramanit nakal", "certified uncertified report", "nakal arji"],
+    aliases: [
+      "certified_uncertified_copy_application",
+      "certified uncertified report",
+      "certified uncertified copy application",
+      "પ્રમાણિત / અપ્રમાણિત નકલ મેળવવા બાબત",
+      "પ્રમાણિત અપ્રમાણિત નકલ મેળવવા બાબત",
+    ],
+  },
 ];
 
 /**

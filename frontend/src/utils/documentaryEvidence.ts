@@ -11,6 +11,7 @@ export interface RolePair {
 export const DASTAVEJI_PURAVA_LIST_TEMPLATE_ID = "dastaveji_purava_list";
 export const WITHDRAW_PURSHIS_TEMPLATE_ID = "withdraw_purshis";
 export const SOGANDNAMU_NAKAL_MATE_TEMPLATE_ID = "sogandnamu_nakal_mate";
+export const CERTIFIED_UNCERTIFIED_COPY_TEMPLATE_ID = "certified_uncertified_copy_application";
 
 const EVIDENCE_ROLE_MAP: Record<string, RolePair> = {
   complainant: { gu: "ફરિયાદી", en: "Complainant" },
@@ -247,4 +248,62 @@ export function resolveLocalizedPlaceFromMaster(
 
   if (talLabel && distLabel) return `${talLabel}, ${distLabel}`;
   return distLabel || talLabel || "";
+}
+
+export function isCertifiedUncertifiedCopyTemplate(templateId?: string | null): boolean {
+  if (!templateId) return false;
+  const clean = String(templateId).trim().replace(/_(gu|en)$/, "");
+  return clean === CERTIFIED_UNCERTIFIED_COPY_TEMPLATE_ID;
+}
+
+const CERT_UNCERT_DATE_TYPE_MAP: Record<string, { gu: string; en: string }> = {
+  muddat_date: { gu: "મુદ્દત તારીખ", en: "Adjournment Date" },
+  adjournment_date: { gu: "મુદ્દત તારીખ", en: "Adjournment Date" },
+  "મુદ્દત તારીખ": { gu: "મુદ્દત તારીખ", en: "Adjournment Date" },
+  judgment_date: { gu: "ફેંસલ તારીખ", en: "Judgment Date" },
+  decision_date: { gu: "ફેંસલ તારીખ", en: "Judgment Date" },
+  "ફેંસલ તારીખ": { gu: "ફેંસલ તારીખ", en: "Judgment Date" },
+};
+
+const CERT_UNCERT_REASON_MAP: Record<string, { gu: string; en: string }> = {
+  study: { gu: "અભ્યાસ", en: "study" },
+  "અભ્યાસ": { gu: "અભ્યાસ", en: "study" },
+  judicial_proceedings: { gu: "ન્યાયિક કાર્યવાહી", en: "judicial proceedings" },
+  "ન્યાયિક કાર્યવાહી": { gu: "ન્યાયિક કાર્યવાહી", en: "judicial proceedings" },
+  appeal_submission: { gu: "અપીલના કામે રજૂ કરવા", en: "submission in appeal proceedings" },
+  "અપીલના કામે રજૂ કરવા": { gu: "અપીલના કામે રજૂ કરવા", en: "submission in appeal proceedings" },
+};
+
+export function resolveCertUncertDateTypeLabel(rawType: unknown, language: "en" | "gu"): string {
+  const s = String(rawType ?? "").trim();
+  const entry = CERT_UNCERT_DATE_TYPE_MAP[s] || CERT_UNCERT_DATE_TYPE_MAP[s.toLowerCase()];
+  if (entry) return language === "gu" ? entry.gu : entry.en;
+  return s;
+}
+
+export function resolveCertUncertReasonText(
+  rawReason: unknown,
+  customReason: unknown,
+  language: "en" | "gu"
+): string {
+  const r = String(rawReason ?? "").trim();
+  if (r.toLowerCase() === "other" || r === "અન્ય") {
+    return String(customReason ?? "").trim();
+  }
+  const entry = CERT_UNCERT_REASON_MAP[r] || CERT_UNCERT_REASON_MAP[r.toLowerCase()];
+  if (entry) return language === "gu" ? entry.gu : entry.en;
+  return r;
+}
+
+export function parsePositiveCopyCount(rawVal: unknown): number | null {
+  const s = String(rawVal ?? "").trim();
+  if (!s) return null;
+  let ascii = "";
+  for (const ch of s) {
+    const idx = GUJARATI_DIGITS.indexOf(ch);
+    ascii += idx >= 0 ? String(idx) : ch;
+  }
+  if (!/^\d+$/.test(ascii)) return null;
+  const n = Number(ascii);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
