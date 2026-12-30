@@ -15,7 +15,7 @@ import { setCachedWallet } from "@/src/constants/plans";
 import { formatAdvocateName, formatDisplayName } from "@/src/utils/advocate";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { DesktopPage, StatCard } from "@/src/components/DesktopPage";
-import { TemplateLogicalPair, getActiveTemplatePairs, PERMANENTLY_DELETED_BASE_KEYS } from "@/src/data/templateCatalogPairs";
+import { TemplateLogicalPair, getActiveTemplatePairs, getTemplateCardHeadingGu, PERMANENTLY_DELETED_BASE_KEYS } from "@/src/data/templateCatalogPairs";
 import { catalogCache } from "@/src/services/catalogCache";
 import { LanguageSelectModal } from "@/src/components/LanguageSelectModal";
 import { NotificationCenter } from "@/src/components/NotificationCenter";
@@ -431,7 +431,7 @@ export default function Home() {
                         <Ionicons name="document-text" size={18} color={colors.brandPrimary} />
                       </View>
                       <Text style={{ color: colors.onSurface, fontWeight: "700", marginTop: Spacing.sm, fontSize: 15, lineHeight: 22 }} numberOfLines={2}>
-                        {pair.name_gu}
+                        {getTemplateCardHeadingGu(pair)}
                       </Text>
                       <Text style={{ color: colors.muted, fontSize: 12, marginTop: 3, fontWeight: "500" }} numberOfLines={2}>
                         {pair.name_en}
@@ -639,7 +639,7 @@ export default function Home() {
                         <Ionicons name="document-text" size={16} color={colors.brandPrimary} />
                       </View>
                       <Text style={{ color: colors.onSurface, fontWeight: "700", marginTop: Spacing.xs, fontSize: 15, lineHeight: 21 }} numberOfLines={2}>
-                        {pair.name_gu}
+                        {getTemplateCardHeadingGu(pair)}
                       </Text>
                       <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2, fontWeight: "500" }} numberOfLines={2}>
                         {pair.name_en}

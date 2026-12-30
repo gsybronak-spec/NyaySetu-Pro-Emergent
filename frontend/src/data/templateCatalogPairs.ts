@@ -1,3 +1,21 @@
+const CERTIFIED_COPY_CARD_HEADING_GU = "પ્રમાણિત નકલ મેળવવા બાબત (ત્રાહિત એડવોકેટ) માટે";
+
+/**
+ * Returns the Gujarati heading displayed exclusively on user-facing template cards,
+ * keeping canonical template.name_gu unchanged across modals, form headers, and PDFs.
+ */
+export function getTemplateCardHeadingGu(
+  pair: Pick<TemplateLogicalPair, "baseKey" | "guId" | "name_gu">
+): string {
+  if (
+    pair.baseKey === "certified_copy_application" ||
+    pair.guId === "certified_copy_application"
+  ) {
+    return CERTIFIED_COPY_CARD_HEADING_GU;
+  }
+  return pair.name_gu;
+}
+
 export interface TemplateLogicalPair {
   baseKey: string;
   guId: string;
