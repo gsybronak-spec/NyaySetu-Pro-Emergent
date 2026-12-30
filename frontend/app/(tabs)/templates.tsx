@@ -12,7 +12,7 @@ import { useResponsive } from "@/src/hooks/useResponsive";
 import { useKeyboardHeight } from "@/src/hooks/useKeyboardHeight";
 import { DesktopPage } from "@/src/components/DesktopPage";
 import { searchTemplatePairs, SearchMatchedPair } from "@/src/utils/templateSearch";
-import { TemplateLogicalPair, getActiveTemplatePairs, PERMANENTLY_DELETED_BASE_KEYS } from "@/src/data/templateCatalogPairs";
+import { TemplateLogicalPair, getActiveTemplatePairs, getTemplateCardHeadingGu, PERMANENTLY_DELETED_BASE_KEYS } from "@/src/data/templateCatalogPairs";
 import { catalogCache } from "@/src/services/catalogCache";
 import { LanguageSelectModal } from "@/src/components/LanguageSelectModal";
 
@@ -290,7 +290,7 @@ export default function Templates() {
 
                     {/* Clean Legal Titles */}
                     <Text style={{ color: colors.onSurface, fontWeight: "700", marginTop: Spacing.sm, fontSize: 15, lineHeight: 22 }} numberOfLines={2}>
-                      {pair.name_gu}
+                      {getTemplateCardHeadingGu(pair)}
                     </Text>
                     <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4, fontWeight: "600" }} numberOfLines={2}>
                       {pair.name_en}
@@ -560,7 +560,7 @@ const MobileTemplateCard = memo(function MobileTemplateCard({
         </View>
 
         <Text style={{ color: colors.onSurface, fontWeight: "700", marginTop: Spacing.xs, fontSize: 15, lineHeight: 21 }}>
-          {pair.name_gu}
+          {getTemplateCardHeadingGu(pair)}
         </Text>
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2, fontWeight: "600" }}>
           {pair.name_en}

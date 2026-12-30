@@ -114,10 +114,10 @@ export async function runAppLanguageToggleTests() {
   assert.ok(homeSrc.includes('testID="home-language-toggle"'), "Home renders language toggle container");
   assert.ok(homeSrc.includes('testID={`home-lang-${code}`}'), "Home renders English and Gujarati buttons");
   assert.ok(homeSrc.includes("renderLanguageToggle(false)") && homeSrc.includes("renderLanguageToggle(true)"), "Home renders language toggle on BOTH Desktop and Mobile layouts");
-  assert.ok(homeSrc.includes("{pair.name_gu}"), "Home preserves Gujarati Arji titles");
+  assert.ok(homeSrc.includes("{pair.name_gu}") || homeSrc.includes("{getTemplateCardHeadingGu(pair)}"), "Home preserves Gujarati Arji titles");
   assert.ok(homeSrc.includes("{pair.name_en}"), "Home preserves English Arji titles");
   assert.ok(tabsLayoutSrc.includes("useAppLanguage") && tabsLayoutSrc.includes("tabBarLabel:"), "Bottom tabs update dynamically with UI language");
-  assert.ok(templatesSrc.includes("{pair.name_gu}") && templatesSrc.includes("{pair.name_en}"), "Templates screen preserves both Gujarati and English Arji titles");
+  assert.ok((templatesSrc.includes("{pair.name_gu}") || templatesSrc.includes("{getTemplateCardHeadingGu(pair)}")) && templatesSrc.includes("{pair.name_en}"), "Templates screen preserves both Gujarati and English Arji titles");
   assert.ok(langModalSrc.includes('testID="select-lang-gu"') && langModalSrc.includes('testID="select-lang-en"'), "Document LanguageSelectModal continues offering both Gujarati & English generation");
   assert.ok(!templateScreenSrc.includes("useAppLanguage"), "Template document generator stays independent of UI language");
 

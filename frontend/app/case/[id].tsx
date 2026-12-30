@@ -15,7 +15,7 @@ import { LanguageSelectModal } from "@/src/components/LanguageSelectModal";
 import { ConfirmModal } from "@/src/components/ConfirmModal";
 import { safeBack } from "@/src/utils/navigation";
 import { openSavedDocument, saveDocumentDetailed, shareDocumentFile } from "@/src/utils/download";
-import { TemplateLogicalPair, getActiveTemplatePairs } from "@/src/data/templateCatalogPairs";
+import { TemplateLogicalPair, getActiveTemplatePairs, getTemplateCardHeadingGu } from "@/src/data/templateCatalogPairs";
 import { catalogCache } from "@/src/services/catalogCache";
 
 function fmtCaseDocDate(iso?: string) {
@@ -600,7 +600,7 @@ export default function CaseDetail() {
                       </View>
                       <View style={{ flex: 1, marginLeft: Spacing.md }}>
                         <Text style={{ color: colors.onSurface, fontWeight: "700" }} numberOfLines={1}>
-                          {pair.name_gu}
+                          {getTemplateCardHeadingGu(pair)}
                         </Text>
                         <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
                           {pair.name_en} • {pair.category}
@@ -726,7 +726,7 @@ export default function CaseDetail() {
                 </View>
                 <View style={{ flex: 1, marginLeft: Spacing.md }}>
                   <Text style={{ color: colors.onSurface, fontWeight: "700" }} numberOfLines={1}>
-                    {pair.name_gu}
+                    {getTemplateCardHeadingGu(pair)}
                   </Text>
                   <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
                     {pair.name_en} • {pair.category}

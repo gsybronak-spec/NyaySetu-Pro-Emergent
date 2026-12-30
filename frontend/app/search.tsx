@@ -19,7 +19,7 @@ import { Radius, Spacing } from "@/src/theme/tokens";
 import { useResponsive } from "@/src/hooks/useResponsive";
 import { useKeyboardHeight } from "@/src/hooks/useKeyboardHeight";
 import { searchTemplatePairs, SearchMatchedPair } from "@/src/utils/templateSearch";
-import { getActiveTemplatePairs, PERMANENTLY_DELETED_BASE_KEYS } from "@/src/data/templateCatalogPairs";
+import { getActiveTemplatePairs, getTemplateCardHeadingGu, PERMANENTLY_DELETED_BASE_KEYS } from "@/src/data/templateCatalogPairs";
 import { catalogCache } from "@/src/services/catalogCache";
 import { safeBack } from "@/src/utils/navigation";
 
@@ -121,7 +121,7 @@ export default function Search() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 14 }} numberOfLines={1}>
-              {item.pair.name_gu}
+              {getTemplateCardHeadingGu(item.pair)}
             </Text>
             <Text style={{ color: colors.muted, fontSize: 12 }} numberOfLines={1}>
               {item.pair.name_en}
