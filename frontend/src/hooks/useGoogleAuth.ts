@@ -14,8 +14,9 @@ WebBrowser.maybeCompleteAuthSession();
 // Without EXPO_PUBLIC_GOOGLE_CLIENT_ID the flow is disabled (clear message),
 // never faked. The Emergent auth page is fully removed from this flow.
 const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || "";
-const GOOGLE_ANDROID_ENABLED = process.env.EXPO_PUBLIC_ENABLE_ANDROID_GOOGLE_AUTH === "1";
-export const isGoogleLoginSupported = Platform.OS === "web" || (Platform.OS !== "android" && Boolean(GOOGLE_CLIENT_ID)) || (GOOGLE_ANDROID_ENABLED && Boolean(GOOGLE_CLIENT_ID));
+// Hidden across Web and mobile unless explicitly enabled; code stays intact for future reuse.
+const GOOGLE_LOGIN_ENABLED = process.env.EXPO_PUBLIC_ENABLE_GOOGLE_AUTH === "1";
+export const isGoogleLoginSupported = GOOGLE_LOGIN_ENABLED && Boolean(GOOGLE_CLIENT_ID);
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_SCOPES = "openid email profile";
 const PENDING_REF_KEY = "nyaysetu_pending_referral";

@@ -1482,6 +1482,12 @@ async def apply_launch_coupon(code: str, new_user: dict) -> bool:
     Once 100 claims are reached, returns False and standard credits remain."""
     if db is None or not code or code.upper() not in LAUNCH_COUPON_CODES:
         return False
+    if await _was_identity_previously_deleted(
+        mobile=new_user.get("mobile"),
+        email=new_user.get("email"),
+        firebase_uid=new_user.get("firebase_uid"),
+    ):
+        return False
     
     clean_code = code.upper()
     try:
@@ -1585,6 +1591,12 @@ async def apply_referral(referral_code: Optional[str], new_user: dict):
     """Reward the referrer with free templates, or apply launch coupon.
     Anti-abuse: no self-referral, one reward per referred user."""
     if not referral_code:
+        return
+    if await _was_identity_previously_deleted(
+        mobile=new_user.get("mobile"),
+        email=new_user.get("email"),
+        firebase_uid=new_user.get("firebase_uid"),
+    ):
         return
     code = referral_code.strip().upper()
     
@@ -2673,6 +2685,11 @@ async def firebase_auth(req: FirebaseAuthReq, request: Request = None, response:
 
 def _identity_marker_id(kind: str, value: Optional[str]) -> Optional[str]:
     clean = (value or "").strip().lower()
+    if kind == "mobile":
+        digits = re.sub(r"\D", "", clean)
+        if len(digits) == 12 and digits.startswith("91"):
+            digits = digits[2:]
+        clean = digits
     if not clean:
         return None
     return f"{kind}_{hashlib.sha256(clean.encode('utf-8')).hexdigest()}"
