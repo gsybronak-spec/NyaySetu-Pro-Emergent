@@ -41,6 +41,7 @@ interface Props {
   onClear?: () => void;
   validationError?: string | null;
   language?: "en" | "gu";
+  labelColor?: string;
 }
 
 export function Dropdown({
@@ -64,6 +65,7 @@ export function Dropdown({
   onClear,
   validationError = null,
   language,
+  labelColor,
 }: Props) {
   const { colors } = useTheme();
   const { t, appLang } = useAppLanguage();
@@ -126,7 +128,7 @@ export function Dropdown({
   return (
     <View style={{ marginBottom: Spacing.md }}>
       {label ? (
-        <Text style={[styles.label, { color: colors.onSurfaceSecondary }]}>{label}</Text>
+        <Text style={[styles.label, { color: labelColor || colors.onSurfaceSecondary }]}>{label}</Text>
       ) : null}
       <View
         style={[
