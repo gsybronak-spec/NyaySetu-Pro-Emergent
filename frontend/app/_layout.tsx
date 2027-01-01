@@ -9,6 +9,7 @@ import { ThemeProvider } from "@/src/theme/ThemeContext";
 import { AuthProvider } from "@/src/context/AuthContext";
 import { AppLanguageProvider } from "@/src/context/AppLanguageContext";
 import { initWebKeyboardManager } from "@/src/utils/webKeyboardManager";
+import { WebInstallPrompt } from "@/src/components/WebInstallPrompt";
 
 LogBox.ignoreAllLogs(true);
 
@@ -40,6 +41,7 @@ export default function RootLayout() {
           <AppLanguageProvider>
             <AuthProvider>
               <Stack screenOptions={{ headerShown: false, animation: "fade" }} />
+              {Platform.OS === "web" ? <WebInstallPrompt /> : null}
             </AuthProvider>
           </AppLanguageProvider>
         </ThemeProvider>

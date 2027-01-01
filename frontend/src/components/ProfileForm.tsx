@@ -577,6 +577,7 @@ export function ProfileForm({ mode, onSuccess, onCancel }: ProfileFormProps) {
             <Dropdown
               testID="setup-district"
               label="District / City *"
+              labelColor="#D1D8E5"
               searchable
               required
               value={district}
