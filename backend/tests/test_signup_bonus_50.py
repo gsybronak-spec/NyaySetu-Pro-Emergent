@@ -639,6 +639,43 @@ class TestSignupBonus50(unittest.IsolatedAsyncioTestCase):
             self.assertIn(r_setting.status_code, (401, 403))
             self.assertEqual(self.mem_db._store["wallets"][normal_u["id"]]["balance"], 50)
 
+    # 9. Deleted mobile re-registration cannot farm launch coupons, referrals, or variant formats
+    async def test_deleted_mobile_reregister_blocks_coupon_referral_and_formats(self):
+        self.assertEqual(
+            server._identity_marker_id("mobile", "9866600010"),
+            server._identity_marker_id("mobile", "+91 98666 00010"),
+        )
+        self.assertEqual(
+            server._identity_marker_id("mobile", "9866600010"),
+            server._identity_marker_id("mobile", "919866600010"),
+        )
+
+        referrer = await server.create_new_user(mobile="9866600011", provider="mobile")
+        ref_code = referrer["referral_code"]
+        ref_bal_before = self.mem_db._store["wallets"][referrer["id"]]["balance"]
+
+        u_orig = await server.create_new_user(mobile="9866600010", provider="mobile")
+        tok = server.make_token(u_orig["id"], 0)
+        async with self._client() as c:
+            r_del = await c.delete("/api/profile/me", headers={"Authorization": f"Bearer {tok}"})
+            self.assertEqual(r_del.status_code, 200, r_del.text)
+
+            # Re-register same mobile with LAUNCH50 -> 0 credits
+            await c.post("/api/auth/send-otp", json={"mobile": "9866600010"})
+            re_otp = self.mem_db._store["otps"]["9866600010"]["otp"]
+            r_re = await c.post(
+                "/api/auth/verify-otp",
+                json={"mobile": "9866600010", "otp": re_otp, "referral_code": "LAUNCH50"},
+            )
+            self.assertEqual(r_re.status_code, 200, r_re.text)
+            re_uid = r_re.json()["user"]["id"]
+            self.assertEqual(self.mem_db._store["wallets"][re_uid]["balance"], 0)
+            self.assertFalse(await server.apply_launch_coupon("LAUNCH50", r_re.json()["user"]))
+
+            # Referral code on deleted mobile re-registration -> 0 reward for referrer
+            await server.apply_referral(ref_code, {"id": "new-re-uid", "mobile": "+91 98666 00010"})
+            self.assertEqual(self.mem_db._store["wallets"][referrer["id"]]["balance"], ref_bal_before)
+
 
 if __name__ == "__main__":
     unittest.main()
