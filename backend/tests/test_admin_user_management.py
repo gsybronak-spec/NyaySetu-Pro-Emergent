@@ -237,6 +237,98 @@ class TestAdminUserManagementSecurity(unittest.TestCase):
         self.assertEqual(res["total"], 1)
         self.assertEqual(res["items"][0]["id"], "al1")
 
+    def test_credit_adjustment_validation_and_audit_log(self):
+        self.db_data["wallets"] = {
+            "u1": {"id": "u1", "user_id": "u1", "balance": 10, "free_credits_granted": 5, "total_used": 0}
+        }
+        orig_inc = getattr(server.firestore, "Increment", None)
+        class _Inc:
+            def __init__(self, val): self.val = val
+        server.firestore.Increment = _Inc
+
+        # Enhance _DocRef.set for this test to support _Inc
+        orig_doc = _FakeCollection.document
+        def _doc_with_inc(self_col, doc_id):
+            store = self_col._store
+            class _Ref:
+                async def get(self):
+                    return _FakeSnap(doc_id, store.get(doc_id))
+                async def set(self, data, merge=False):
+                    cur = dict(store.get(doc_id, {})) if merge else {}
+                    for k, v in data.items():
+                        if isinstance(v, _Inc):
+                            cur[k] = cur.get(k, 0) + v.val
+                        else:
+                            cur[k] = v
+                    store[doc_id] = cur
+            return _Ref()
+        _FakeCollection.document = _doc_with_inc
+        try:
+            # Mandatory reason check
+            with self.assertRaises(HTTPException) as ctx1:
+                asyncio.run(server.admin_adjust_user_wallet("u1", server.AdminWalletAdjustReq(amount=5, reason="   "), admin=self.admin))
+            self.assertEqual(ctx1.exception.status_code, 400)
+
+            # Zero amount check
+            with self.assertRaises(HTTPException) as ctx2:
+                asyncio.run(server.admin_adjust_user_wallet("u1", server.AdminWalletAdjustReq(amount=0, reason="Test"), admin=self.admin))
+            self.assertEqual(ctx2.exception.status_code, 400)
+
+            # Negative balance guard
+            with self.assertRaises(HTTPException) as ctx3:
+                asyncio.run(server.admin_adjust_user_wallet("u1", server.AdminWalletAdjustReq(amount=-25, reason="Over debit"), admin=self.admin))
+            self.assertEqual(ctx3.exception.status_code, 400)
+
+            # Valid credit
+            ok_add = asyncio.run(server.admin_adjust_user_wallet("u1", server.AdminWalletAdjustReq(amount=5, reason="Support refund", reference="TKT-1"), admin=self.admin))
+            self.assertTrue(ok_add["success"])
+            self.assertEqual(ok_add["balance_before"], 10)
+            self.assertEqual(ok_add["balance_after"], 15)
+            self.assertEqual(self.db_data["wallets"]["u1"]["balance"], 15)
+
+            # Valid debit
+            ok_sub = asyncio.run(server.admin_adjust_user_wallet("u1", server.AdminWalletAdjustReq(amount=-3, reason="Correction"), admin=self.admin))
+            self.assertEqual(ok_sub["balance_after"], 12)
+
+            # Verify immutable audit log entries written
+            adjust_logs = [l for l in self.db_data["audit_logs"].values() if l.get("action") == "wallet_adjust" and l.get("entity_id") == "u1" and l.get("reason") in ("Support refund", "Correction")]
+            self.assertEqual(len(adjust_logs), 2)
+        finally:
+            _FakeCollection.document = orig_doc
+            if orig_inc is not None:
+                server.firestore.Increment = orig_inc
+
+    def test_suspend_activate_ban_and_profile_edit_audit_sanitized(self):
+        s_res = asyncio.run(server.admin_suspend_user("u1", server.AdminUserActionReasonReq(reason="Policy review"), admin=self.admin))
+        self.assertEqual(s_res["status"], "suspended")
+        self.assertNotIn("password_hash", s_res["user"])
+        self.assertNotIn("otp_code", s_res["user"])
+
+        a_res = asyncio.run(server.admin_activate_user("u1", server.AdminUserActionReasonReq(reason="Review cleared"), admin=self.admin))
+        self.assertEqual(a_res["status"], "active")
+        self.assertNotIn("firebase_token", a_res["user"])
+
+        b_res = asyncio.run(server.admin_ban_user("u1", server.AdminUserActionReasonReq(reason="Confirmed fraud"), admin=self.admin))
+        self.assertEqual(b_res["status"], "banned")
+        self.assertNotIn("jwt_secret", b_res["user"])
+
+        p_res = asyncio.run(server.admin_update_user("u1", server.AdminUserUpdateReq(name="Adv Updated", state="Gujarat"), admin=self.admin))
+        self.assertTrue(p_res["success"])
+        self.assertNotIn("password_hash", p_res["user"])
+
+        # Verify audit log redacted otp_code, firebase_token, jwt_secret, password_hash
+        prof_logs = [l for l in self.db_data["audit_logs"].values() if l.get("action") == "user_profile_update"]
+        self.assertEqual(len(prof_logs), 1)
+        for bad in ("password_hash", "otp_code", "firebase_token", "jwt_secret"):
+            self.assertNotIn(bad, prof_logs[0]["old_value"])
+            self.assertNotIn(bad, prof_logs[0]["new_value"])
+
+        # Verify suspend/activate/ban audit logs carry reasons
+        reasons = {l.get("reason") for l in self.db_data["audit_logs"].values() if l.get("entity_id") == "u1"}
+        self.assertIn("Policy review", reasons)
+        self.assertIn("Review cleared", reasons)
+        self.assertIn("Confirmed fraud", reasons)
+
 
 if __name__ == "__main__":
     unittest.main()

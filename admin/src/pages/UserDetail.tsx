@@ -542,24 +542,33 @@ export default function UserDetail() {
         )}
 
         {activeTab === 'cases' && (
-          tabLoading ? <p>Loading cases…</p> : casesData.items.length === 0 ? <p className="no-data">No cases created by this user.</p> : (
-            <div className="table-scroll">
-              <table className="data-table">
-                <thead><tr><th>Title / Nickname</th><th>Case No.</th><th>Category</th><th>Status</th><th>Created</th></tr></thead>
-                <tbody>
-                  {casesData.items.map((c) => (
-                    <tr key={c.id}>
-                      <td>{c.nickname || c.party_name || '—'}</td>
-                      <td>{c.case_number || '—'}</td>
-                      <td>{c.category || c.case_type || '—'}</td>
-                      <td><span className={statusBadgeClass(c.status)}>{c.status || 'active'}</span></td>
-                      <td>{fmtDateTime(c.created_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
+          <div>
+            {tabLoading ? <p>Loading cases…</p> : casesData.items.length === 0 ? <p className="no-data">No cases created by this user.</p> : (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead><tr><th>Title / Nickname</th><th>Case No.</th><th>Category</th><th>Status</th><th>Created</th></tr></thead>
+                  <tbody>
+                    {casesData.items.map((c) => (
+                      <tr key={c.id}>
+                        <td>{c.nickname || c.party_name || '—'}</td>
+                        <td>{c.case_number || '—'}</td>
+                        <td>{c.category || c.case_type || '—'}</td>
+                        <td><span className={statusBadgeClass(c.status)}>{c.status || 'active'}</span></td>
+                        <td>{fmtDateTime(c.created_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {casesData.total_pages > 1 && (
+              <div className="drill-dialog-footer">
+                <button type="button" className="btn-secondary btn-sm" disabled={casesData.page <= 1} onClick={() => loadTabData('cases', casesData.page - 1)}>← Prev</button>
+                <span>Page {casesData.page} of {casesData.total_pages} ({casesData.total})</span>
+                <button type="button" className="btn-secondary btn-sm" disabled={casesData.page >= casesData.total_pages} onClick={() => loadTabData('cases', casesData.page + 1)}>Next →</button>
+              </div>
+            )}
+          </div>
         )}
 
         {(activeTab === 'credits' || activeTab === 'transactions') && (
@@ -619,29 +628,62 @@ export default function UserDetail() {
           ) : (
             <div>
               <p className="dashboard-desc" style={{ marginBottom: 12 }}>
-                Total Verified Paid: <strong>{fmtInr(paymentsData.total_paid_inr)}</strong> · Orders: {paymentsData.total_orders || 0}
+                Total Verified Paid: <strong>{fmtInr(paymentsData.total_paid_inr)}</strong> · Orders: {paymentsData.total_orders || 0} · Payment Txns: {paymentsData.total_transactions || 0}
               </p>
-              <div className="table-scroll">
-                <table className="data-table">
-                  <thead><tr><th>Date</th><th>Plan / Type</th><th>Amount</th><th>Credits</th><th>Order / Payment ID</th><th>Status</th></tr></thead>
-                  <tbody>
-                    {(paymentsData.transactions || []).map((t: any) => (
-                      <tr key={t.id}>
-                        <td>{fmtDateTime(t.created_at)}</td>
-                        <td>{t.plan_name || t.type || 'Payment'}</td>
-                        <td>{fmtInr(t.amount)}</td>
-                        <td>{t.credits ?? 0}</td>
-                        <td>
-                          {t.razorpay_order_id && <div className="drill-sub-code">Order: {t.razorpay_order_id}</div>}
-                          {t.razorpay_payment_id && <div className="drill-sub-code">Pay: {t.razorpay_payment_id}</div>}
-                          {!t.razorpay_order_id && !t.razorpay_payment_id && '—'}
-                        </td>
-                        <td><span className={statusBadgeClass(t.status)}>{t.status || '—'}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {(paymentsData.transactions || []).length > 0 && (
+                <>
+                  <h4 style={{ margin: '8px 0' }}>Payment & Refund Transactions</h4>
+                  <div className="table-scroll">
+                    <table className="data-table">
+                      <thead><tr><th>Date</th><th>Plan / Type</th><th>Amount</th><th>Credits</th><th>Order / Payment ID</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {(paymentsData.transactions || []).map((t: any) => (
+                          <tr key={t.id}>
+                            <td>{fmtDateTime(t.created_at)}</td>
+                            <td>{t.plan_name || t.type || 'Payment'}</td>
+                            <td>{fmtInr(t.amount)}</td>
+                            <td>{t.credits ?? 0}</td>
+                            <td>
+                              {t.razorpay_order_id && <div className="drill-sub-code">Order: {t.razorpay_order_id}</div>}
+                              {t.razorpay_payment_id && <div className="drill-sub-code">Pay: {t.razorpay_payment_id}</div>}
+                              {!t.razorpay_order_id && !t.razorpay_payment_id && '—'}
+                            </td>
+                            <td><span className={statusBadgeClass(t.status)}>{t.status || '—'}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+              {(paymentsData.orders || []).length > 0 && (
+                <>
+                  <h4 style={{ margin: '16px 0 8px' }}>Payment Orders</h4>
+                  <div className="table-scroll">
+                    <table className="data-table">
+                      <thead><tr><th>Date</th><th>Order ID</th><th>Plan</th><th>Amount</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {(paymentsData.orders || []).map((o: any) => (
+                          <tr key={o.id}>
+                            <td>{fmtDateTime(o.created_at || o.updated_at)}</td>
+                            <td><span className="drill-sub-code">{o.razorpay_order_id || o.order_id || o.id}</span></td>
+                            <td>{o.plan_name || o.plan_id || '—'}</td>
+                            <td>{fmtInr(o.amount)}</td>
+                            <td><span className={statusBadgeClass(o.status)}>{o.status || '—'}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+              {paymentsData.total_pages > 1 && (
+                <div className="drill-dialog-footer">
+                  <button type="button" className="btn-secondary btn-sm" disabled={paymentsData.page <= 1} onClick={() => loadTabData('payments', paymentsData.page - 1)}>← Prev</button>
+                  <span>Page {paymentsData.page} of {paymentsData.total_pages}</span>
+                  <button type="button" className="btn-secondary btn-sm" disabled={paymentsData.page >= paymentsData.total_pages} onClick={() => loadTabData('payments', paymentsData.page + 1)}>Next →</button>
+                </div>
+              )}
             </div>
           )
         )}
@@ -665,19 +707,28 @@ export default function UserDetail() {
         )}
 
         {activeTab === 'activity' && (
-          tabLoading ? <p>Loading activity…</p> : activityData.items.length === 0 ? <p className="no-data">No activity recorded for this user yet.</p> : (
-            <ul className="ud-mini-list">
-              {activityData.items.map((ev) => (
-                <li key={ev.id}>
-                  <div className="section-card-head">
-                    <strong>{ev.title}</strong>
-                    <span className="badge">{ev.type}</span>
-                  </div>
-                  <span>{ev.detail || '—'} · {fmtDateTime(ev.timestamp)}</span>
-                </li>
-              ))}
-            </ul>
-          )
+          <div>
+            {tabLoading ? <p>Loading activity…</p> : activityData.items.length === 0 ? <p className="no-data">No activity recorded for this user yet.</p> : (
+              <ul className="ud-mini-list">
+                {activityData.items.map((ev) => (
+                  <li key={ev.id}>
+                    <div className="section-card-head">
+                      <strong>{ev.title}</strong>
+                      <span className="badge">{ev.type}</span>
+                    </div>
+                    <span>{ev.detail || '—'} · {fmtDateTime(ev.timestamp)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {activityData.total_pages > 1 && (
+              <div className="drill-dialog-footer">
+                <button type="button" className="btn-secondary btn-sm" disabled={activityData.page <= 1} onClick={() => loadTabData('activity', activityData.page - 1)}>← Prev</button>
+                <span>Page {activityData.page} of {activityData.total_pages} ({activityData.total})</span>
+                <button type="button" className="btn-secondary btn-sm" disabled={activityData.page >= activityData.total_pages} onClick={() => loadTabData('activity', activityData.page + 1)}>Next →</button>
+              </div>
+            )}
+          </div>
         )}
 
         {activeTab === 'audit' && (

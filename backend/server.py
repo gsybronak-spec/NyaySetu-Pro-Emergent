@@ -12189,8 +12189,9 @@ async def create_admin_audit_log(
     break the primary action it records."""
     ts = now().isoformat()
     # Mask sensitive credentials if any
-    safe_old = {k: v for k, v in (old_value or {}).items() if "password" not in k and "token" not in k and "secret" not in k and "_id" not in k} if old_value else None
-    safe_new = {k: v for k, v in (new_value or {}).items() if "password" not in k and "token" not in k and "secret" not in k and "_id" not in k} if new_value else None
+    _bad_audit_keys = ("password", "token", "secret", "_id", "otp", "credential", "private_key", "signature")
+    safe_old = {k: v for k, v in (old_value or {}).items() if not any(b in str(k).lower() for b in _bad_audit_keys)} if old_value else None
+    safe_new = {k: v for k, v in (new_value or {}).items() if not any(b in str(k).lower() for b in _bad_audit_keys)} if new_value else None
     
     inferred_type = entity_type or (action.split("_")[0] if "_" in action else "general")
     entry = {
