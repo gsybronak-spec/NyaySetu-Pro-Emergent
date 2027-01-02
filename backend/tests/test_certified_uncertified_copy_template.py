@@ -195,6 +195,7 @@ class TestCertifiedUncertifiedCopyTemplate(unittest.TestCase):
         rendered_gu = render_template(self.tpl["content_gu"], ctx_gu)
         self.assertNotIn("{{", rendered_gu)
         self.assertIn("અપ્રમાણિત નકલ મેળવવા બાબત", rendered_gu)
+        self.assertIn("[RIGHT]કયા સાહેબશ્રીની કોર્ટનો કેસ છે |", rendered_gu)
         self.assertIn("ફેંસલ તારીખ", rendered_gu)
         self.assertIn("__________", rendered_gu)
         self.assertIn("_____", rendered_gu)
