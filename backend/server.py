@@ -13208,14 +13208,21 @@ async def admin_get_user_wallet(user_id: str, admin=Depends(require_super_admin)
     if not wallet:
         wallet = {"user_id": user_id, "balance": 0, "free_credits_granted": 0, "total_used": 0}
     
-    credits_agg = [{'total': sum([d.to_dict().get('credits', 0) async for d in db.collection('transactions').where(filter=firestore.FieldFilter('user_id', '==', user_id)).where(filter=firestore.FieldFilter('credits', '>', 0)).stream()])}]
-    total_credits_earned = credits_agg[0]["total"] if credits_agg else (wallet.get("free_credits_granted") or 0)
-    
-    try:
-        recent_transactions = [d.to_dict() async for d in db.collection('transactions').where(filter=firestore.FieldFilter('user_id', '==', user_id)).order_by('created_at', direction=firestore.Query.DESCENDING).limit(10).stream()]
-    except Exception:
-        recent_transactions = [d.to_dict() async for d in db.collection('transactions').where(filter=firestore.FieldFilter('user_id', '==', user_id)).limit(10).stream()]
-        recent_transactions.sort(key=lambda t: t.get('created_at', ''), reverse=True)
+    all_txns = []
+    async for d in db.collection('transactions').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        doc = d.to_dict() or {}
+        if not doc.get("id"):
+            doc["id"] = d.id
+        if doc.get("user_id") != user_id:
+            continue
+        all_txns.append(_sanitize_payment_record(doc))
+
+    total_credits_earned = sum((t.get("credits") or 0) for t in all_txns if (t.get("credits") or 0) > 0)
+    if not all_txns and wallet.get("free_credits_granted"):
+        total_credits_earned = wallet.get("free_credits_granted") or 0
+
+    all_txns.sort(key=lambda t: str(t.get("created_at") or ""), reverse=True)
+    recent_transactions = all_txns[:10]
 
     return {
         "user_id": user_id,
@@ -14077,10 +14084,16 @@ async def admin_list_cases(
     sort_field = sort_by if sort_by in ("created_at", "updated_at", "case_number", "nickname") else "updated_at"
 
     items = []
-    async for d in db.collection('cases').limit(2000).stream():
-        doc = d.to_dict()
+    if user_id:
+        case_stream = db.collection('cases').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream()
+    else:
+        case_stream = db.collection('cases').limit(2000).stream()
+    async for d in case_stream:
+        doc = d.to_dict() or {}
         if not doc.get("id"):
             doc["id"] = d.id
+        if user_id and doc.get("user_id") != user_id:
+            continue
         if doc.get("application_count") is None:
             doc["application_count"] = 0
         items.append(doc)

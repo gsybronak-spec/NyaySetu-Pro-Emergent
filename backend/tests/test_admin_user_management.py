@@ -329,6 +329,37 @@ class TestAdminUserManagementSecurity(unittest.TestCase):
         self.assertIn("Review cleared", reasons)
         self.assertIn("Confirmed fraud", reasons)
 
+    def test_wallet_summary_avoids_composite_index_and_sanitizes(self):
+        self.db_data["wallets"] = {
+            "u1": {"id": "u1", "user_id": "u1", "balance": 9, "free_credits_granted": 5, "total_used": 1}
+        }
+        res = asyncio.run(server.admin_get_user_wallet("u1", admin=self.admin))
+        self.assertEqual(res["balance"], 9)
+        self.assertEqual(res["total_credits_earned"], 10)
+        self.assertEqual(res["total_credits_consumed"], 1)
+        self.assertEqual(len(res["recent_transactions"]), 2)
+        self.assertTrue(all("razorpay_signature" not in t for t in res["recent_transactions"]))
+        # Newest transaction first
+        self.assertEqual(res["recent_transactions"][0]["id"], "t3")
+
+    def test_cases_user_id_filter_never_truncated_at_2000(self):
+        # Insert 2,050 other-user cases before an older target-user case
+        many_cases = {}
+        for i in range(2050):
+            many_cases[f"other_{i}"] = {
+                "id": f"other_{i}", "user_id": "u_other", "case_number": f"{i}/2026",
+                "status": "active", "created_at": "2026-12-10T10:00:00", "updated_at": "2026-12-10T10:00:00",
+            }
+        many_cases["u1_old"] = {
+            "id": "u1_old", "user_id": "u1", "case_number": "OLD/2025",
+            "status": "active", "created_at": "2025-01-01T10:00:00", "updated_at": "2025-01-01T10:00:00",
+        }
+        self.db_data["cases"] = many_cases
+        res = asyncio.run(server.admin_list_cases(user_id="u1", page=1, page_size=20, admin=self.admin))
+        self.assertEqual(res["total"], 1)
+        self.assertEqual(res["items"][0]["id"], "u1_old")
+        self.assertEqual(res["items"][0]["case_number"], "OLD/2025")
+
 
 if __name__ == "__main__":
     unittest.main()
