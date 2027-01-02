@@ -266,20 +266,91 @@ export const adminApi = {
   getCaseFormConfig: (id: string) => request(`/case-forms/${id}`).catch(() => fetch(`${BASE}/api/catalog/case-forms/${id}`).then(r => r.json())),
   getCaseTypes: () => fetch(`${BASE}/api/catalog/case-types`).then(r => r.json()),
   adminSaveCaseForm: (id: string, data: any) => request(`/case-forms/${id}`, 'POST', data),
-  listUsers: (q?: string, limit = 50, offset = 0, month?: string) => {
+  listUsers: (paramsOrQuery?: string | { q?: string; status?: string; provider?: string; role?: string; month?: string; limit?: number; offset?: number; page?: number; page_size?: number }, limit = 50, offset = 0, month?: string) => {
     const params = new URLSearchParams();
-    if (q) params.append('q', q);
-    if (month && month !== 'all') params.append('month', month);
-    params.append('limit', String(limit));
-    params.append('offset', String(offset));
+    if (typeof paramsOrQuery === 'object' && paramsOrQuery !== null) {
+      if (paramsOrQuery.q) params.append('q', paramsOrQuery.q);
+      if (paramsOrQuery.status && paramsOrQuery.status !== 'all') params.append('status', paramsOrQuery.status);
+      if (paramsOrQuery.provider && paramsOrQuery.provider !== 'all') params.append('provider', paramsOrQuery.provider);
+      if (paramsOrQuery.role && paramsOrQuery.role !== 'all') params.append('role', paramsOrQuery.role);
+      if (paramsOrQuery.month && paramsOrQuery.month !== 'all') params.append('month', paramsOrQuery.month);
+      if (paramsOrQuery.page !== undefined) params.append('page', String(paramsOrQuery.page));
+      if (paramsOrQuery.page_size !== undefined) params.append('page_size', String(paramsOrQuery.page_size));
+      if (paramsOrQuery.limit !== undefined) params.append('limit', String(paramsOrQuery.limit));
+      if (paramsOrQuery.offset !== undefined) params.append('offset', String(paramsOrQuery.offset));
+    } else {
+      if (paramsOrQuery) params.append('q', paramsOrQuery);
+      if (month && month !== 'all') params.append('month', month);
+      params.append('limit', String(limit));
+      params.append('offset', String(offset));
+    }
     return request(`/users?${params.toString()}`);
   },
-  getUser: (id: string) => request(`/users/${id}`),
-  setUserStatus: (id: string, active: boolean) => request(`/users/${id}/status`, 'PATCH', { active }),
-  listAuditLogs: (params?: { action?: string; admin_id?: string; limit?: number; offset?: number }) => {
+  getUser: (id: string) => request(`/users/${encodeURIComponent(id)}`),
+  updateUser: (id: string, data: Record<string, unknown>) =>
+    request(`/users/${encodeURIComponent(id)}`, 'PUT', data),
+  suspendUser: (id: string, reason?: string) =>
+    request(`/users/${encodeURIComponent(id)}/suspend`, 'POST', { reason: reason || undefined }),
+  activateUser: (id: string, reason?: string) =>
+    request(`/users/${encodeURIComponent(id)}/activate`, 'POST', { reason: reason || undefined }),
+  banUser: (id: string, reason?: string) =>
+    request(`/users/${encodeURIComponent(id)}/ban`, 'POST', { reason: reason || undefined }),
+  setUserStatus: (id: string, active: boolean, reason?: string) =>
+    request(`/users/${encodeURIComponent(id)}/status`, 'PATCH', { active, reason: reason || undefined }),
+  getUserWallet: (id: string) => request(`/users/${encodeURIComponent(id)}/wallet`),
+  getUserWalletTransactions: (id: string, params?: { page?: number; page_size?: number; type?: string; credit_debit?: string; start_date?: string; end_date?: string }) => {
+    const p = new URLSearchParams();
+    if (params?.page) p.append('page', String(params.page));
+    if (params?.page_size) p.append('page_size', String(params.page_size));
+    if (params?.type && params.type !== 'all') p.append('type', params.type);
+    if (params?.credit_debit && params.credit_debit !== 'all') p.append('credit_debit', params.credit_debit);
+    if (params?.start_date) p.append('start_date', params.start_date);
+    if (params?.end_date) p.append('end_date', params.end_date);
+    return request(`/users/${encodeURIComponent(id)}/wallet/transactions?${p.toString()}`);
+  },
+  adjustUserWallet: (id: string, data: { amount: number; reason: string; reference?: string }) =>
+    request(`/users/${encodeURIComponent(id)}/wallet/adjust`, 'POST', data),
+  getUserPayments: (id: string, params?: { page?: number; page_size?: number; status?: string; start_date?: string; end_date?: string }) => {
+    const p = new URLSearchParams();
+    if (params?.page) p.append('page', String(params.page));
+    if (params?.page_size) p.append('page_size', String(params.page_size));
+    if (params?.status && params.status !== 'all') p.append('status', params.status);
+    if (params?.start_date) p.append('start_date', params.start_date);
+    if (params?.end_date) p.append('end_date', params.end_date);
+    return request(`/users/${encodeURIComponent(id)}/payments?${p.toString()}`);
+  },
+  getUserTemplates: (id: string) => request(`/users/${encodeURIComponent(id)}/templates`),
+  getUserFeedback: (id: string) => request(`/users/${encodeURIComponent(id)}/feedback`),
+  getUserActivity: (id: string, params?: { page?: number; page_size?: number; start_date?: string; end_date?: string }) => {
+    const p = new URLSearchParams();
+    if (params?.page) p.append('page', String(params.page));
+    if (params?.page_size) p.append('page_size', String(params.page_size));
+    if (params?.start_date) p.append('start_date', params.start_date);
+    if (params?.end_date) p.append('end_date', params.end_date);
+    return request(`/users/${encodeURIComponent(id)}/activity?${p.toString()}`);
+  },
+  listApplications: (params?: { user_id?: string; template_id?: string; format?: string; language?: string; q?: string; start_date?: string; end_date?: string; page?: number; page_size?: number }) => {
+    const p = new URLSearchParams();
+    if (params?.user_id) p.append('user_id', params.user_id);
+    if (params?.template_id) p.append('template_id', params.template_id);
+    if (params?.format && params.format !== 'all') p.append('format', params.format);
+    if (params?.language && params.language !== 'all') p.append('language', params.language);
+    if (params?.q) p.append('q', params.q);
+    if (params?.start_date) p.append('start_date', params.start_date);
+    if (params?.end_date) p.append('end_date', params.end_date);
+    if (params?.page) p.append('page', String(params.page));
+    if (params?.page_size) p.append('page_size', String(params.page_size));
+    return request(`/applications?${p.toString()}`);
+  },
+  listAuditLogs: (params?: { action?: string; admin_id?: string; entity_type?: string; entity_id?: string; q?: string; start_date?: string; end_date?: string; limit?: number; offset?: number }) => {
     const p = new URLSearchParams();
     if (params?.action) p.append('action', params.action);
     if (params?.admin_id) p.append('admin_id', params.admin_id);
+    if (params?.entity_type) p.append('entity_type', params.entity_type);
+    if (params?.entity_id) p.append('entity_id', params.entity_id);
+    if (params?.q) p.append('q', params.q);
+    if (params?.start_date) p.append('start_date', params.start_date);
+    if (params?.end_date) p.append('end_date', params.end_date);
     p.append('limit', String(params?.limit ?? 50));
     p.append('offset', String(params?.offset ?? 0));
     return request(`/audit-logs?${p.toString()}`);

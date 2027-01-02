@@ -634,6 +634,18 @@ export default function Dashboard() {
                       <div className="drill-item-right">
                         <span className={`badge badge-${item.provider || 'mobile'}`}>{item.provider || 'user'}</span>
                         <span className="drill-item-date">{fmtDate(item.created_at)}</span>
+                        {item.id && (
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm"
+                            onClick={() => {
+                              closeDrilldown();
+                              navigate(`/users/${encodeURIComponent(item.id)}`);
+                            }}
+                          >
+                            View Details →
+                          </button>
+                        )}
                       </div>
                     </>
                   )}
