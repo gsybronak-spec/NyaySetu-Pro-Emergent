@@ -9135,7 +9135,7 @@ Signature of the Deponent
 મુકામ :- {{taluka_place}}
 
 [TABLE_START cols="58.4,41.6" align="right,left"]
-[RIGHT] | {{court_designation_details}}
+[RIGHT]કયા સાહેબશ્રીની કોર્ટનો કેસ છે | {{court_designation_details}}
 [RIGHT]{{case_type}} નં. : | {{case_number}}
 [RIGHT]{{date_type_label}} :- | {{selected_date}}
 [TABLE_END]
