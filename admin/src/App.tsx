@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import Users from './pages/Users'
+import UserDetail from './pages/UserDetail'
 import AuditLogs from './pages/AuditLogs'
 import Cases from './pages/Cases'
 import Plans from './pages/Plans'
@@ -42,6 +43,7 @@ export default function App() {
           <Route path="templates/:id/edit" element={<TemplateEditor />} />
           <Route path="case-forms" element={<CaseFormBuilder />} />
           <Route path="users" element={<Users />} />
+          <Route path="users/:id" element={<UserDetail />} />
           <Route path="cases" element={<Cases />} />
           <Route path="plans" element={<Plans />} />
           <Route path="catalog" element={<Catalog />} />

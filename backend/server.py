@@ -11956,6 +11956,10 @@ class WordImportCreateReq(BaseModel):
 
 class AdminUserStatusReq(BaseModel):
     active: bool = Field(..., description="True to enable the user, False to disable.")
+    reason: Optional[str] = Field(None, max_length=500)
+
+class AdminUserActionReasonReq(BaseModel):
+    reason: Optional[str] = Field(None, max_length=500)
 
 class AdminUserUpdateReq(BaseModel):
     name: Optional[str] = Field(None, max_length=200)
@@ -12482,8 +12486,37 @@ def _matches_period(ts: Optional[str], norm_month: Optional[str], cutoff_30d: st
     return _iso_month_ist(ts) == norm_month
 
 
+_SENSITIVE_USER_KEY_SUBSTRINGS = (
+    "password", "otp", "token", "secret", "credential", "private_key", "razorpay_signature",
+)
+
+
 def _sanitize_public_user(u: dict) -> dict:
-    return {k: v for k, v in u.items() if k not in ("_id", "password_hash")}
+    if not u or not isinstance(u, dict):
+        return {}
+    out = {}
+    for k, v in u.items():
+        kl = str(k).lower()
+        if k in ("_id", "_signup_bonus_result"):
+            continue
+        if any(s in kl for s in _SENSITIVE_USER_KEY_SUBSTRINGS):
+            continue
+        out[k] = v
+    return out
+
+
+def _sanitize_payment_record(p: dict) -> dict:
+    if not p or not isinstance(p, dict):
+        return {}
+    out = {}
+    for k, v in p.items():
+        kl = str(k).lower()
+        if k in ("_id",):
+            continue
+        if any(s in kl for s in ("secret", "signature", "purchase_token", "token", "password")):
+            continue
+        out[k] = v
+    return out
 
 
 async def _stream_all_dicts(collection_name: str) -> list[dict]:
@@ -12971,24 +13004,25 @@ async def admin_get_user(user_id: str, admin=Depends(require_super_admin)):
         recent_cases = [d.to_dict() async for d in db.collection('cases').where(filter=firestore.FieldFilter('user_id', '==', user_id)).limit(5).stream()]
         recent_cases.sort(key=lambda c: c.get('created_at', ''), reverse=True)
 
+    safe_user = _sanitize_public_user(user)
     return {
-        "user": user,
-        "profile": user,
-        "id": user.get("id"),
-        "name": user.get("name"),
-        "email": user.get("email"),
-        "mobile": user.get("mobile"),
-        "role": user.get("user_type") or user.get("role", "Advocate"),
-        "user_type": user.get("user_type", "Advocate"),
-        "status": "active" if user.get("active", True) else user.get("status", "inactive"),
-        "active": user.get("active", True),
-        "profile_completed": user.get("profile_completed", False),
-        "provider": user.get("provider", "mobile"),
-        "state": user.get("state"),
-        "district": user.get("district"),
-        "bar_council_number": user.get("bar_council_number") or user.get("bar_council_no"),
-        "created_at": user.get("created_at"),
-        "updated_at": user.get("updated_at"),
+        "user": safe_user,
+        "profile": safe_user,
+        "id": safe_user.get("id"),
+        "name": safe_user.get("name"),
+        "email": safe_user.get("email"),
+        "mobile": safe_user.get("mobile"),
+        "role": safe_user.get("user_type") or safe_user.get("role", "Advocate"),
+        "user_type": safe_user.get("user_type", "Advocate"),
+        "status": "active" if safe_user.get("active", True) else safe_user.get("status", "inactive"),
+        "active": safe_user.get("active", True),
+        "profile_completed": safe_user.get("profile_completed", False),
+        "provider": safe_user.get("provider", "mobile"),
+        "state": safe_user.get("state"),
+        "district": safe_user.get("district"),
+        "bar_council_number": safe_user.get("bar_council_number") or safe_user.get("bar_council_no"),
+        "created_at": safe_user.get("created_at"),
+        "updated_at": safe_user.get("updated_at"),
         "wallet": wallet,
         "wallet_balance": (wallet or {}).get("balance", 0),
         "total_credits_used": (wallet or {}).get("total_used", 0),
@@ -13034,11 +13068,12 @@ async def admin_update_user(user_id: str, req: AdminUserUpdateReq, admin=Depends
 
 
 @admin_api.post("/users/{user_id}/suspend")
-async def admin_suspend_user(user_id: str, admin=Depends(require_super_admin)):
+async def admin_suspend_user(user_id: str, req: Optional[AdminUserActionReasonReq] = None, admin=Depends(require_super_admin)):
     """Suspend a user account."""
     existing = (await db.collection('users').document(user_id).get()).to_dict()
     if not existing:
         raise HTTPException(404, "User not found")
+    reason = (req.reason if req and req.reason else "").strip() or "Admin suspended user"
     ts = now().isoformat()
     await db.collection('users').document(user_id).set({"active": False, "status": "suspended", "updated_at": ts, "disabled_at": ts}, merge=True)
     await create_admin_audit_log(
@@ -13048,18 +13083,19 @@ async def admin_suspend_user(user_id: str, admin=Depends(require_super_admin)):
         entity_id=user_id,
         old_value={"active": existing.get("active"), "status": existing.get("status")},
         new_value={"active": False, "status": "suspended"},
-        reason="Admin suspended user",
+        reason=reason,
     )
     updated = (await db.collection('users').document(user_id).get()).to_dict()
-    return {"success": True, "status": "suspended", "user": updated}
+    return {"success": True, "status": "suspended", "user": _sanitize_public_user(updated)}
 
 
 @admin_api.post("/users/{user_id}/activate")
-async def admin_activate_user(user_id: str, admin=Depends(require_super_admin)):
+async def admin_activate_user(user_id: str, req: Optional[AdminUserActionReasonReq] = None, admin=Depends(require_super_admin)):
     """Activate a suspended/inactive user account."""
     existing = (await db.collection('users').document(user_id).get()).to_dict()
     if not existing:
         raise HTTPException(404, "User not found")
+    reason = (req.reason if req and req.reason else "").strip() or "Admin activated user"
     ts = now().isoformat()
     await db.collection('users').document(user_id).set({"active": True, "status": "active", "updated_at": ts, "enabled_at": ts}, merge=True)
     await create_admin_audit_log(
@@ -13069,18 +13105,19 @@ async def admin_activate_user(user_id: str, admin=Depends(require_super_admin)):
         entity_id=user_id,
         old_value={"active": existing.get("active"), "status": existing.get("status")},
         new_value={"active": True, "status": "active"},
-        reason="Admin activated user",
+        reason=reason,
     )
     updated = (await db.collection('users').document(user_id).get()).to_dict()
-    return {"success": True, "status": "active", "user": updated}
+    return {"success": True, "status": "active", "user": _sanitize_public_user(updated)}
 
 
 @admin_api.post("/users/{user_id}/ban")
-async def admin_ban_user(user_id: str, admin=Depends(require_super_admin)):
+async def admin_ban_user(user_id: str, req: Optional[AdminUserActionReasonReq] = None, admin=Depends(require_super_admin)):
     """Permanently ban a user account."""
     existing = (await db.collection('users').document(user_id).get()).to_dict()
     if not existing:
         raise HTTPException(404, "User not found")
+    reason = (req.reason if req and req.reason else "").strip() or "Admin banned user"
     ts = now().isoformat()
     await db.collection('users').document(user_id).set({"active": False, "status": "banned", "updated_at": ts, "disabled_at": ts}, merge=True)
     await create_admin_audit_log(
@@ -13090,10 +13127,10 @@ async def admin_ban_user(user_id: str, admin=Depends(require_super_admin)):
         entity_id=user_id,
         old_value={"active": existing.get("active"), "status": existing.get("status")},
         new_value={"active": False, "status": "banned"},
-        reason="Admin banned user",
+        reason=reason,
     )
     updated = (await db.collection('users').document(user_id).get()).to_dict()
-    return {"success": True, "status": "banned", "user": updated}
+    return {"success": True, "status": "banned", "user": _sanitize_public_user(updated)}
 
 
 @admin_api.post("/users/bulk-status")
@@ -13146,10 +13183,11 @@ async def admin_set_user_status(user_id: str, req: AdminUserStatusReq,
         entity_id=user_id,
         old_value={"active": user.get("active")},
         new_value={"active": req.active},
+        reason=(req.reason or "").strip() or None,
         metadata={"name": user.get("name"), "mobile": user.get("mobile"), "email": user.get("email"), "active": req.active},
     )
     updated = (await db.collection('users').document(user_id).get()).to_dict()
-    return {"success": True, "user": updated}
+    return {"success": True, "user": _sanitize_public_user(updated)}
 
 
 # ============================================================
@@ -13202,35 +13240,45 @@ async def admin_get_user_wallet_transactions(
     end_date: Optional[str] = None,
     admin=Depends(require_super_admin),
 ):
-    """List paginated wallet transactions for a specific user."""
+    """List paginated wallet transactions strictly scoped to a specific user."""
     user = (await db.collection('users').document(user_id).get()).to_dict()
     if not user:
         raise HTTPException(404, "User not found")
-    
-    query = {"user_id": user_id}
-    if type and type != "all":
-        query["type"] = type
-    if credit_debit == "credit":
-        query["credits"] = {"$gt": 0}
-    elif credit_debit == "debit":
-        query["credits"] = {"$lt": 0}
-    
-    if start_date or end_date:
-        date_q = {}
-        if start_date:
-            date_q["$gte"] = start_date
-        if end_date:
-            date_q["$lte"] = end_date
-        query["created_at"] = date_q
 
     eff_limit = limit if limit is not None else page_size
     eff_limit = min(max(eff_limit, 1), 200)
     eff_offset = offset if offset is not None else (max(page, 1) - 1) * eff_limit
-    eff_page = page if page is not None else (eff_offset // eff_limit + 1)
+    eff_page = (eff_offset // eff_limit + 1)
 
-    cursor = db.collection('transactions').order_by('created_at', direction=firestore.Query.DESCENDING).offset(eff_offset).limit(eff_limit).stream()
-    items = [d.to_dict() async for d in cursor]
-    total = len([d async for d in db.collection('transactions').stream()])
+    all_user_txns = []
+    async for d in db.collection('transactions').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        doc = d.to_dict() or {}
+        if not doc.get("id"):
+            doc["id"] = d.id
+        # Double-check tenant isolation
+        if doc.get("user_id") != user_id:
+            continue
+        all_user_txns.append(_sanitize_payment_record(doc))
+
+    filtered = []
+    for t in all_user_txns:
+        if type and type != "all" and str(t.get("type") or "").lower() != type.lower():
+            continue
+        credits_val = t.get("credits") or 0
+        if credit_debit == "credit" and credits_val <= 0:
+            continue
+        if credit_debit == "debit" and credits_val >= 0:
+            continue
+        created_at = str(t.get("created_at") or "")
+        if start_date and created_at[:10] < start_date[:10]:
+            continue
+        if end_date and created_at[:10] > end_date[:10]:
+            continue
+        filtered.append(t)
+
+    filtered.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    total = len(filtered)
+    items = filtered[eff_offset:eff_offset + eff_limit]
     total_pages = math.ceil(total / eff_limit) if total > 0 else 1
 
     return {
@@ -13334,6 +13382,250 @@ async def admin_adjust_user_wallet(
     }
 
 
+@admin_api.get("/users/{user_id}/payments")
+async def admin_get_user_payments(
+    user_id: str,
+    page: int = 1,
+    page_size: int = 25,
+    status: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    admin=Depends(require_super_admin),
+):
+    """List Razorpay/Google Play payment orders and payment/refund transactions strictly scoped to one user."""
+    user = (await db.collection('users').document(user_id).get()).to_dict()
+    if not user:
+        raise HTTPException(404, "User not found")
+
+    orders = []
+    async for d in db.collection('payment_orders').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        doc = d.to_dict() or {}
+        if not doc.get("id"):
+            doc["id"] = d.id
+        if doc.get("user_id") != user_id:
+            continue
+        orders.append(_sanitize_payment_record(doc))
+
+    pay_txns = []
+    async for d in db.collection('transactions').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        doc = d.to_dict() or {}
+        if not doc.get("id"):
+            doc["id"] = d.id
+        if doc.get("user_id") != user_id:
+            continue
+        t_type = str(doc.get("type") or "").lower()
+        has_pay = bool(doc.get("razorpay_payment_id") or doc.get("razorpay_order_id") or doc.get("order_id") or (doc.get("amount") or 0) > 0 or t_type in ("purchase", "payment", "refund", "google_play_purchase"))
+        if has_pay:
+            pay_txns.append(_sanitize_payment_record(doc))
+
+    def _matches(rec: dict) -> bool:
+        if status and status != "all" and str(rec.get("status") or "").lower() != status.lower():
+            return False
+        ca = str(rec.get("created_at") or rec.get("updated_at") or "")
+        if start_date and ca[:10] < start_date[:10]:
+            return False
+        if end_date and ca[:10] > end_date[:10]:
+            return False
+        return True
+
+    orders_f = [o for o in orders if _matches(o)]
+    orders_f.sort(key=lambda x: str(x.get("created_at") or x.get("updated_at") or ""), reverse=True)
+    txns_f = [t for t in pay_txns if _matches(t)]
+    txns_f.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+
+    eff_limit = min(max(page_size, 1), 200)
+    eff_offset = (max(page, 1) - 1) * eff_limit
+    paged_orders = orders_f[eff_offset:eff_offset + eff_limit]
+    total_paid_inr = sum(float(t.get("amount") or 0) for t in txns_f if str(t.get("status") or "").lower() in ("paid", "success", "completed", "captured") and str(t.get("type") or "").lower() != "refund")
+
+    return {
+        "user_id": user_id,
+        "orders": paged_orders,
+        "transactions": txns_f[eff_offset:eff_offset + eff_limit],
+        "total_orders": len(orders_f),
+        "total_transactions": len(txns_f),
+        "total_paid_inr": total_paid_inr,
+        "page": max(page, 1),
+        "page_size": eff_limit,
+        "total_pages": math.ceil(max(len(orders_f), len(txns_f)) / eff_limit) if (orders_f or txns_f) else 1,
+    }
+
+
+@admin_api.get("/users/{user_id}/templates")
+async def admin_get_user_templates(user_id: str, admin=Depends(require_super_admin)):
+    """Aggregate templates used by a specific user from their actual generated documents and drafts."""
+    user = (await db.collection('users').document(user_id).get()).to_dict()
+    if not user:
+        raise HTTPException(404, "User not found")
+
+    agg: dict[str, dict] = {}
+    async for d in db.collection('applications').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        doc = d.to_dict() or {}
+        if doc.get("user_id") != user_id:
+            continue
+        tid = str(doc.get("template_id") or "unknown")
+        entry = agg.setdefault(tid, {
+            "template_id": tid,
+            "template_name": doc.get("template_name") or tid,
+            "generated_count": 0,
+            "draft_count": 0,
+            "languages": set(),
+            "formats": set(),
+            "last_used_at": "",
+        })
+        entry["generated_count"] += 1
+        if doc.get("language"):
+            entry["languages"].add(str(doc.get("language")))
+        if doc.get("format"):
+            entry["formats"].add(str(doc.get("format")).upper())
+        ca = str(doc.get("created_at") or "")
+        if ca > entry["last_used_at"]:
+            entry["last_used_at"] = ca
+
+    async for d in db.collection('drafts').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        doc = d.to_dict() or {}
+        if doc.get("user_id") != user_id:
+            continue
+        tid = str(doc.get("template_id") or "unknown")
+        entry = agg.setdefault(tid, {
+            "template_id": tid,
+            "template_name": doc.get("template_name") or tid,
+            "generated_count": 0,
+            "draft_count": 0,
+            "languages": set(),
+            "formats": set(),
+            "last_used_at": "",
+        })
+        entry["draft_count"] += 1
+        ua = str(doc.get("updated_at") or doc.get("created_at") or "")
+        if ua > entry["last_used_at"]:
+            entry["last_used_at"] = ua
+
+    items = [
+        {
+            **v,
+            "languages": sorted(v["languages"]),
+            "formats": sorted(v["formats"]),
+        }
+        for v in agg.values()
+    ]
+    items.sort(key=lambda x: (x["generated_count"], x["last_used_at"]), reverse=True)
+    return {"user_id": user_id, "items": items, "total": len(items)}
+
+
+@admin_api.get("/users/{user_id}/feedback")
+async def admin_get_user_feedback(user_id: str, admin=Depends(require_super_admin)):
+    """List feedback submitted by a specific user."""
+    user = (await db.collection('users').document(user_id).get()).to_dict()
+    if not user:
+        raise HTTPException(404, "User not found")
+    items = []
+    async for d in db.collection('feedbacks').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        doc = _normalize_user_doc(d)
+        if doc.get("user_id") != user_id:
+            continue
+        items.append(doc)
+    items.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    return {"user_id": user_id, "items": items, "total": len(items)}
+
+
+@admin_api.get("/users/{user_id}/activity")
+async def admin_get_user_activity(
+    user_id: str,
+    page: int = 1,
+    page_size: int = 30,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    admin=Depends(require_super_admin),
+):
+    """Unified chronological activity feed strictly for one user (cases, documents, transactions, feedback, admin audit actions)."""
+    user = (await db.collection('users').document(user_id).get()).to_dict()
+    if not user:
+        raise HTTPException(404, "User not found")
+
+    events = []
+    async for d in db.collection('cases').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        c = d.to_dict() or {}
+        if c.get("user_id") != user_id:
+            continue
+        events.append({
+            "id": f"case:{c.get('id') or d.id}",
+            "type": "case",
+            "title": c.get("nickname") or c.get("party_name") or c.get("case_number") or "Case Created",
+            "detail": f"{c.get('case_number') or ''} ({c.get('status') or 'active'})".strip(),
+            "timestamp": str(c.get("created_at") or c.get("updated_at") or ""),
+        })
+
+    async for d in db.collection('applications').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        a = d.to_dict() or {}
+        if a.get("user_id") != user_id:
+            continue
+        events.append({
+            "id": f"doc:{a.get('id') or d.id}",
+            "type": "document",
+            "title": a.get("template_name") or a.get("template_id") or "Document Generated",
+            "detail": f"{str(a.get('format') or 'pdf').upper()} · {str(a.get('language') or '').upper()}".strip(),
+            "timestamp": str(a.get("created_at") or ""),
+        })
+
+    async for d in db.collection('transactions').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        t = d.to_dict() or {}
+        if t.get("user_id") != user_id:
+            continue
+        cr = t.get("credits") or 0
+        amt = t.get("amount") or 0
+        events.append({
+            "id": f"txn:{t.get('id') or d.id}",
+            "type": "transaction",
+            "title": str(t.get("reason") or t.get("plan_name") or t.get("type") or "Transaction"),
+            "detail": f"{'+' if cr > 0 else ''}{cr} credits" + (f" · ₹{amt}" if amt else ""),
+            "timestamp": str(t.get("created_at") or ""),
+        })
+
+    async for d in db.collection('feedbacks').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream():
+        fb = d.to_dict() or {}
+        if fb.get("user_id") != user_id:
+            continue
+        events.append({
+            "id": f"fb:{fb.get('id') or d.id}",
+            "type": "feedback",
+            "title": fb.get("subject") or fb.get("category") or "Feedback Submitted",
+            "detail": str(fb.get("status") or "open"),
+            "timestamp": str(fb.get("created_at") or ""),
+        })
+
+    async for d in db.collection('audit_logs').where(filter=firestore.FieldFilter('entity_id', '==', user_id)).stream():
+        al = d.to_dict() or {}
+        events.append({
+            "id": f"audit:{al.get('id') or d.id}",
+            "type": "admin_audit",
+            "title": f"Admin: {al.get('action') or 'action'}",
+            "detail": f"{al.get('admin_email') or 'admin'}" + (f" — {al.get('reason')}" if al.get("reason") else ""),
+            "timestamp": str(al.get("timestamp") or al.get("created_at") or ""),
+        })
+
+    filtered = []
+    for ev in events:
+        ts_val = ev["timestamp"]
+        if start_date and ts_val[:10] < start_date[:10]:
+            continue
+        if end_date and ts_val[:10] > end_date[:10]:
+            continue
+        filtered.append(ev)
+
+    filtered.sort(key=lambda x: x["timestamp"], reverse=True)
+    eff_limit = min(max(page_size, 1), 200)
+    eff_offset = (max(page, 1) - 1) * eff_limit
+    return {
+        "user_id": user_id,
+        "items": filtered[eff_offset:eff_offset + eff_limit],
+        "total": len(filtered),
+        "page": max(page, 1),
+        "page_size": eff_limit,
+        "total_pages": math.ceil(len(filtered) / eff_limit) if filtered else 1,
+    }
+
+
 # ============================================================
 # AUDIT LOGS ADMIN API
 # ============================================================
@@ -13391,6 +13683,7 @@ async def admin_audit_logs(
 
     all_items = [d.to_dict() async for d in db.collection('audit_logs').stream()]
     filtered_items = []
+    search_lower = search_term.lower()
     for item in all_items:
         match = True
         if "action" in query and item.get("action") != query["action"]:
@@ -13400,6 +13693,15 @@ async def admin_audit_logs(
         if "entity_type" in query and item.get("entity_type") != query["entity_type"]:
             match = False
         if "entity_id" in query and item.get("entity_id") != query["entity_id"]:
+            match = False
+        if search_lower:
+            hay = " ".join(str(item.get(k) or "") for k in ("action", "admin_email", "admin_name", "entity_id", "reason", "target")).lower()
+            if search_lower not in hay:
+                match = False
+        ts_val = str(item.get("timestamp") or item.get("created_at") or "")
+        if start_date and ts_val[:10] < start_date[:10]:
+            match = False
+        if end_date and ts_val[:10] > end_date[:10]:
             match = False
         if match:
             filtered_items.append(item)
@@ -13433,7 +13735,7 @@ async def _admin_owner_map(user_ids: set) -> dict:
         for u in docs:
             uid = u.get("id")
             if uid:
-                out[uid] = {k: v for k, v in u.items() if k not in ("_id", "password_hash")}
+                out[uid] = _sanitize_public_user(u)
     return out
 
 
@@ -13445,6 +13747,7 @@ async def _admin_owner_map(user_ids: set) -> dict:
 async def admin_list_feedback(
     status: str = "all",
     category: Optional[str] = None,
+    user_id: Optional[str] = None,
     q: Optional[str] = None,
     search: Optional[str] = None,
     month: Optional[str] = None,
@@ -13458,6 +13761,8 @@ async def admin_list_feedback(
     if db is None:
         raise HTTPException(503, "Database service unavailable")
     all_items = [_normalize_user_doc(d) async for d in db.collection("feedbacks").stream()]
+    if user_id:
+        all_items = [fb for fb in all_items if fb.get("user_id") == user_id]
 
     month_filtered = [
         fb for fb in all_items
@@ -13598,48 +13903,50 @@ async def admin_list_applications(
     sort_order: str = "desc",
     admin=Depends(require_super_admin),
 ):
-    """List all generated documents across the platform with filters and owner info."""
-    query = {}
-    if user_id:
-        query["user_id"] = user_id
-    if template_id:
-        query["template_id"] = template_id
-    if case_id:
-        query["case_id"] = case_id
-    if format and format != "all":
-        query["format"] = format
-    if language and language != "all":
-        query["language"] = language
-    
-    search_term = (search or q or "").strip()
-    if search_term:
-        q_re = re.compile(re.escape(search_term), re.IGNORECASE)
-        query["$or"] = [
-            {"filename": q_re},
-            {"template_name": q_re},
-            {"template_id": q_re},
-            {"id": q_re},
-        ]
-    
-    if start_date or end_date:
-        date_q = {}
-        if start_date:
-            date_q["$gte"] = start_date
-        if end_date:
-            date_q["$lte"] = end_date
-        query["created_at"] = date_q
-
+    """List all generated documents across the platform with strict user/template/case/date filtering."""
     eff_limit = limit if limit is not None else page_size
     eff_limit = min(max(eff_limit, 1), 200)
     eff_offset = offset if offset is not None else (max(page, 1) - 1) * eff_limit
-    eff_page = page if page is not None else (eff_offset // eff_limit + 1)
+    eff_page = (eff_offset // eff_limit + 1)
 
-    sort_direction = -1 if sort_order.lower() in ("desc", "-1") else 1
+    sort_reverse = sort_order.lower() in ("desc", "-1")
     sort_field = sort_by if sort_by in ("created_at", "filename", "template_name") else "created_at"
+    search_term = (search or q or "").strip().lower()
 
-    cursor = db.collection('applications').order_by(sort_field, direction=firestore.Query.DESCENDING if sort_direction == -1 else firestore.Query.ASCENDING).offset(eff_offset).limit(eff_limit).stream()
-    items = [d.to_dict() async for d in cursor]
-    total = len([d async for d in db.collection('applications').stream()])
+    if user_id:
+        raw_stream = db.collection('applications').where(filter=firestore.FieldFilter('user_id', '==', user_id)).stream()
+    else:
+        raw_stream = db.collection('applications').stream()
+
+    filtered = []
+    async for d in raw_stream:
+        doc = d.to_dict() or {}
+        if not doc.get("id"):
+            doc["id"] = d.id
+        if user_id and doc.get("user_id") != user_id:
+            continue
+        if template_id and doc.get("template_id") != template_id:
+            continue
+        if case_id and doc.get("case_id") != case_id:
+            continue
+        if format and format != "all" and str(doc.get("format") or "").lower() != format.lower():
+            continue
+        if language and language != "all" and str(doc.get("language") or "").lower() != language.lower():
+            continue
+        if search_term:
+            hay = " ".join(str(doc.get(k) or "") for k in ("filename", "template_name", "template_id", "id")).lower()
+            if search_term not in hay:
+                continue
+        created_at = str(doc.get("created_at") or "")
+        if start_date and created_at[:10] < start_date[:10]:
+            continue
+        if end_date and created_at[:10] > end_date[:10]:
+            continue
+        filtered.append(doc)
+
+    filtered.sort(key=lambda x: str(x.get(sort_field) or ""), reverse=sort_reverse)
+    total = len(filtered)
+    items = filtered[eff_offset:eff_offset + eff_limit]
     total_pages = math.ceil(total / eff_limit) if total > 0 else 1
 
     u_ids = {a.get("user_id") for a in items if a.get("user_id")}
@@ -13668,7 +13975,8 @@ async def admin_get_application(application_id: str, admin=Depends(require_super
     
     owner = None
     if app_doc.get("user_id"):
-        owner = (await db.collection('users').document(app_doc["user_id"]).get()).to_dict()
+        _raw_owner = (await db.collection('users').document(app_doc["user_id"]).get()).to_dict()
+        owner = _sanitize_public_user(_raw_owner) if _raw_owner else None
     
     case_doc = None
     if app_doc.get("case_id"):
